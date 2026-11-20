@@ -265,6 +265,12 @@ class ServiceGitHubClient(_GuardedClient):
         data = self._call("GET", f"{self.base}/actions/runs", params={"per_page": 50, **params})
         return list((data or {}).get("workflow_runs", []))
 
+    def repo_deployments(self, environment: str) -> list[dict[str, Any]]:
+        return self._paginate(f"{self.base}/deployments", {"environment": environment}, 30)
+
+    def deployment_statuses(self, deployment_id: int) -> list[dict[str, Any]]:
+        return self._paginate(f"{self.base}/deployments/{deployment_id}/statuses", limit=10)
+
     def get_environment(self, name: str) -> dict[str, Any] | None:
         try:
             return self._call("GET", f"{self.base}/environments/{name}")

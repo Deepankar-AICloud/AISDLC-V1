@@ -20,7 +20,9 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: dev
+    environment:
+      name: dev
+      url: ${{ steps.infra.outputs.webUrl }}
     steps:
       - uses: actions/checkout@v4
 

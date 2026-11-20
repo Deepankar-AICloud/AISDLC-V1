@@ -153,6 +153,7 @@ export type EmployeeRequest = {
   assigned_reviewer: string | null;
   expected_completion_at: string | null;
   can_retry_submission: boolean;
+  application_url?: string | null;
   problem?: string;
   objective?: string;
 };

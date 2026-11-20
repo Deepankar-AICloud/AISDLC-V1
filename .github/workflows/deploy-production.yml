@@ -32,7 +32,9 @@ jobs:
   promote:
     if: inputs.confirm == 'promote'
     runs-on: ubuntu-latest
-    environment: production      # <-- requires reviewers (mandatory human approval)
+    environment:      # requires reviewers (mandatory human approval)
+      name: production
+      url: ${{ vars.PRODUCTION_APP_URL }}
     steps:
       - uses: actions/checkout@v4
 

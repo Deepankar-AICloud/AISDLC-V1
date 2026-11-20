@@ -52,6 +52,37 @@ PIPELINE = (
 )
 
 
+def application_url(snapshot: dict[str, Any]) -> str | None:
+    """Best known URL of the deployed application (production, then staging, then dev)."""
+    by_env = {d.get("environment"): d for d in snapshot.get("deployments") or []}
+    for env in ("production", "staging", "dev"):
+        d = by_env.get(env)
+        if d and d.get("state") == "success" and d.get("url"):
+            return str(d["url"])
+    return None
+
+
+def _deployment_step(status: str, snapshot: dict[str, Any], ready: bool) -> dict[str, str]:
+    by_env = {d.get("environment"): d for d in snapshot.get("deployments") or []}
+    state_of = {env: (by_env.get(env) or {}).get("state") for env in ("dev", "staging", "production")}
+    step = {"id": "deployment", "label": "Deployment"}
+    if state_of["production"] == "success":
+        return {**step, "state": "completed", "detail": "Live in production"}
+    if any(v in {"failure", "error"} for v in state_of.values()):
+        return {**step, "state": "delayed", "detail": "A deployment needs attention; the IT team is looking into it"}
+    if state_of["staging"] == "success":
+        return {**step, "state": "current", "detail": "Running in staging; waiting for production approval"}
+    if state_of["dev"] == "success":
+        return {**step, "state": "current", "detail": "Running in the dev environment; moving to staging"}
+    if any(state_of.values()):
+        return {**step, "state": "current", "detail": "Deployment in progress"}
+    if status == "completed":
+        return {**step, "state": "completed", "detail": "Completed"}
+    if ready:
+        return {**step, "state": "current", "detail": "Waiting to be deployed"}
+    return {**step, "state": "pending", "detail": "Not started"}
+
+
 def pipeline_progress(status: str, snapshot: dict[str, Any]) -> list[dict[str, str]]:
     """Per-artifact progress built from the real stage pull requests."""
     stages = {s.get("agent"): s for s in snapshot.get("stages") or []}
@@ -80,6 +111,8 @@ def pipeline_progress(status: str, snapshot: dict[str, Any]) -> list[dict[str, s
         else:
             state, detail = "pending", "Not started"
         steps.append({"id": step_id, "label": label, "state": state, "detail": detail})
+    ready = not focus_used and status not in {"rejected"}
+    steps.append(_deployment_step(status, snapshot, ready))
     return steps
 
 

@@ -7,10 +7,12 @@ not mean the request was not started.
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 from ..github.clients import ServiceGitHubClient
+from ..github.http import GitHubError
 from ..review.precheck import stage_of
 
 AWAITING = "sdlc:awaiting-info"
@@ -21,6 +23,9 @@ MODEL_OK = "✅ Model decision recorded"
 PAUSED_HDR = "paused — QC"
 DONE_HDR = "Agentic generation stages complete"
 QUEUED = "SDLC is queued"
+
+
+log = logging.getLogger(__name__)
 
 
 def _bot(c: dict[str, Any]) -> bool:
@@ -84,6 +89,38 @@ def latest_human_update(comments: list[dict[str, Any]]) -> dict[str, str] | None
     return None
 
 
+DEPLOY_ENVIRONMENTS = ("dev", "staging", "production")
+
+
+def fetch_deployments(svc: ServiceGitHubClient, stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Latest deployment per environment made after the final generation stage was merged."""
+    final = "code" if any(s["agent"] == "code" for s in stages) else "task"
+    last = next((s for s in stages if s["agent"] == final), None)
+    if not last or last["state"] != "merged" or not last.get("merged_at"):
+        return []
+    since = str(last["merged_at"])
+    found: list[dict[str, Any]] = []
+    for env in DEPLOY_ENVIRONMENTS:
+        try:
+            deployment = next((d for d in svc.repo_deployments(env) if str(d.get("created_at") or "") >= since), None)
+            if deployment is None:
+                continue
+            statuses = svc.deployment_statuses(int(deployment["id"]))
+        except GitHubError as exc:  # deployments are best-effort; never break request tracking
+            log.info("deployment lookup for %s skipped: %s", env, exc)
+            continue
+        latest = statuses[0] if statuses else {}
+        found.append(
+            {
+                "environment": env,
+                "state": str(latest.get("state") or "queued"),
+                "url": str(latest.get("environment_url") or ""),
+                "created_at": deployment.get("created_at"),
+            }
+        )
+    return found
+
+
 def build_snapshot(svc: ServiceGitHubClient, issue_number: int) -> dict[str, Any]:
     issue = svc.get_issue(issue_number)
     labels = [lb["name"] for lb in issue.get("labels", [])]
@@ -127,6 +164,7 @@ def build_snapshot(svc: ServiceGitHubClient, issue_number: int) -> dict[str, Any
                 "title": pr.get("title", ""),
                 "head_sha": pr.get("head", {}).get("sha", ""),
                 "created_at": pr.get("created_at"),
+                "merged_at": pr.get("merged_at"),
                 "summary": parse_summary(pr.get("body") or ""),
             }
         )
@@ -192,6 +230,7 @@ def build_snapshot(svc: ServiceGitHubClient, issue_number: int) -> dict[str, Any
         "model_pending": model_pending,
         "paused_findings": parse_questions(p_comment["body"]) if status == "needs_attention" and p_comment else [],
         "stages": stages,
+        "deployments": fetch_deployments(svc, stages),
         "open_stage_pr": open_stage["pr_number"] if open_stage else None,
         "latest_run": run,
         "bot_comment_count": len(bot_comments),

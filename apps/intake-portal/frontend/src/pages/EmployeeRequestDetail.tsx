@@ -275,6 +275,15 @@ export function EmployeeRequestDetailPage() {
           </ol>
         </section>
 
+        {request.application_url && (
+          <section className="employee-app-link" aria-labelledby="app-heading">
+            <h2 id="app-heading">Your application</h2>
+            <a href={request.application_url} target="_blank" rel="noopener noreferrer">
+              {request.application_url}
+            </a>
+          </section>
+        )}
+
         {request.action_required.required && (
           <section aria-labelledby="action-heading">
             <h2 id="action-heading">Action required</h2>

@@ -1233,3 +1233,7 @@ dialog::backdrop {
   margin: 0;
   overflow-wrap: anywhere;
 }
+.employee-app-link a {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}

@@ -161,3 +161,43 @@ def test_open_mode_uses_per_request_tracking_access_without_sign_in(portal_facto
     # The open portal does not expose a shared list of everybody's submissions.
     listing = client.get("/api/employee/requests")
     assert listing.status_code == 503
+
+
+def _all_merged(final: str = "task") -> list[dict]:
+    agents = ["brd", "prd", "epic", "architecture", "nfr", "task"]
+    return [{"agent": a, "state": "merged"} for a in agents[: agents.index(final) + 1]]
+
+
+def test_deployment_step_follows_stages_and_environments():
+    from app.status.employee import application_url
+
+    waiting = employee_progress("in_progress", {"stages": _all_merged()})
+    assert waiting[-1] == {
+        "id": "deployment",
+        "label": "Deployment",
+        "state": "current",
+        "detail": "Waiting to be deployed",
+    }
+    early = employee_progress("in_progress", {"stages": _all_merged("prd")})
+    assert early[-1]["state"] == "pending"
+
+    dev = {
+        "stages": _all_merged(),
+        "deployments": [{"environment": "dev", "state": "success", "url": "https://dev.example"}],
+    }
+    assert employee_progress("in_progress", dev)[-1]["state"] == "current"
+    assert application_url(dev) == "https://dev.example"
+
+    live = {
+        "stages": _all_merged(),
+        "deployments": [
+            {"environment": "dev", "state": "success", "url": "https://dev.example"},
+            {"environment": "production", "state": "success", "url": "https://app.example"},
+        ],
+    }
+    assert employee_progress("completed", live)[-1]["state"] == "completed"
+    assert application_url(live) == "https://app.example"
+
+    failed = {"stages": _all_merged(), "deployments": [{"environment": "staging", "state": "failure", "url": ""}]}
+    assert employee_progress("in_progress", failed)[-1]["state"] == "delayed"
+    assert application_url(failed) is None

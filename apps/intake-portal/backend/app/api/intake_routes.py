@@ -19,7 +19,7 @@ from ..extract import ExtractionError, Limits, run_extraction, scan_file
 from ..github.identity import get_link
 from ..intake.service import IntakeService
 from ..review.service import ReviewService
-from ..status.employee import default_employee_update, employee_progress, employee_status
+from ..status.employee import application_url, default_employee_update, employee_progress, employee_status
 from ..status.sync import assigned_request_ids, sync_request
 from .deps import (
     container,
@@ -143,6 +143,7 @@ def employee_request_dict(req: IntakeRequest, db: Session, user: User, *, detail
         },
         "assigned_reviewer": assigned_reviewer,
         "expected_completion_at": None,
+        "application_url": application_url(snap),
         "can_retry_submission": req.status == "submit_failed",
     }
     if detail:
