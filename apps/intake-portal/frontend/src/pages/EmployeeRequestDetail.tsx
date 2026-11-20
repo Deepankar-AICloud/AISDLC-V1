@@ -16,6 +16,21 @@ const STATUS: Record<EmployeeRequest["status"], { label: string; icon: string; t
   rejected: { label: "Not approved", icon: "×", tone: "danger" },
 };
 
+const STEP_DONE: Record<string, string> = {
+  submitted: "Request received successfully",
+  initial_review: "Your request has passed the initial review",
+  it_review: "The IT team has finished reviewing",
+  approval: "Your request was approved",
+  implementation: "Your access has been set up",
+  completed: "All done",
+};
+const STEP_NOW: Record<string, string> = {
+  initial_review: "Your request is being checked",
+  it_review: "Your request is currently being evaluated",
+  approval: "Waiting for final approval",
+  implementation: "Your access is being set up",
+};
+
 function EmployeeStatus({ status }: { status: EmployeeRequest["status"] }) {
   const item = STATUS[status];
   return (
@@ -29,10 +44,13 @@ export function EmployeeRequestDetailPage() {
   const { id = "" } = useParams();
   const { me } = useMe();
   const location = useLocation();
-  const routeState = location.state as
-    | { request?: EmployeeRequest; tracking_token?: string; tracking_saved?: boolean }
-    | null;
-  const initialRequest = routeState?.request ?? null;
+  const routeState = location.state as {
+    request?: EmployeeRequest;
+    tracking_token?: string;
+    tracking_saved?: boolean;
+  } | null;
+  const stateRequest = routeState?.request;
+  const initialRequest = stateRequest && Array.isArray(stateRequest.progress) ? stateRequest : null;
   const openMode = me.config.auth_mode === "open";
   const sharedSignIn = !openMode && me.user.sign_in === "password";
   const [detail, setDetail] = useState<EmployeeRequest | null>(() => (sharedSignIn ? initialRequest : null));
@@ -42,11 +60,13 @@ export function EmployeeRequestDetailPage() {
   const [answer, setAnswer] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const token = trackingToken || (openMode ? getTrackingToken(id) : "");
-      if (openMode && !token) throw new Error("This browser does not have the private tracking access for this request.");
+      if (openMode && !token)
+        throw new Error("This browser does not have the private tracking access for this request.");
       if (token) setTrackingToken(token);
       const request = await api<EmployeeRequest>(`/api/employee/requests/${id}`, {
         headers: token ? { "X-Request-Access": token } : undefined,
@@ -136,26 +156,27 @@ export function EmployeeRequestDetailPage() {
       </>
     );
   }
-  if (!detail && error)
+  if (!detail && error && !initialRequest)
     return (
-      <Alert kind="error" title="We could not load this request.">
-        {error}
-      </Alert>
+      <div className="employee-tracking-page">
+        <section className="employee-tracking-card card">
+          <h1>My Access Requests</h1>
+          <Alert kind="warn" title="This request isn't available in this browser">
+            {error} Open it from My requests in the browser where you submitted it, or{" "}
+            <Link to="/new">submit a new request</Link>.
+          </Alert>
+          <Link className="button secondary" to="/requests">
+            Back to my requests
+          </Link>
+        </section>
+      </div>
     );
 
-  const request = detail!;
-  const status = STATUS[request.status];
+  const request = (detail ?? initialRequest)!;
+  const isActive = request.status !== "completed" && request.status !== "rejected";
 
   return (
-    <>
-      <div className="employee-page-heading">
-        <div>
-          <Link to="/requests">← My requests</Link>
-          <h1>{request.title}</h1>
-        </div>
-        <EmployeeStatus status={request.status} />
-      </div>
-
+    <div className="employee-tracking-page">
       {sharedSignIn && (
         <Alert kind="warn" title="Live tracking needs individual sign-in">
           This portal uses shared sign-in. Your request was received, but personal tracking is unavailable until your
@@ -164,57 +185,80 @@ export function EmployeeRequestDetailPage() {
       )}
       {openMode && routeState?.tracking_saved === false && (
         <Alert kind="warn" title="Tracking access could not be saved in this browser">
-          Keep this page open to continue tracking. If you leave or refresh it, you may need to submit the request
-          again to restore access.
+          Keep this page open to continue tracking. If you leave or refresh it, you may need to submit the request again
+          to restore access.
         </Alert>
       )}
       {error && <Alert kind="error">{error}</Alert>}
       {success && <Alert kind="ok">{success}</Alert>}
 
-      <section className="employee-confirmation card" aria-labelledby="confirmation-heading">
-        <div className="employee-confirmation-icon" aria-hidden="true">
-          {status.icon}
-        </div>
-        <div>
-          <h2 id="confirmation-heading">
-            {request.can_retry_submission ? "Your request is saved" : "Your request has been submitted"}
-          </h2>
-          <p>
-            {request.can_retry_submission
-              ? "We could not finish sending it to the review team yet."
-              : "We’ll keep you updated as it moves through review."}
-          </p>
-          <dl className="employee-summary">
-            <div>
-              <dt>Request ID</dt>
-              <dd>{request.id}</dd>
-            </div>
-            <div>
-              <dt>Submitted</dt>
-              <dd>{formatDate(request.submitted_at)}</dd>
-            </div>
-          </dl>
-          {request.can_retry_submission && !sharedSignIn && (
-            <button type="button" onClick={retrySubmission} disabled={busy}>
-              {busy ? "Retrying…" : "Retry submission"}
-            </button>
-          )}
-        </div>
-      </section>
+      <section className="employee-tracking-card card" aria-labelledby="tracking-heading">
+        <header className="employee-tracking-header">
+          <div>
+            <h1 className="employee-tracking-eyebrow">My Access Requests</h1>
+          </div>
+          {isActive && <span className="badge ok employee-active-badge">1 Active request</span>}
+        </header>
 
-      <div className="employee-grid">
-        <section className="card" aria-labelledby="status-heading">
-          <h2 id="status-heading">Current status</h2>
-          <p className="employee-current-status">
+        <section className="employee-submission" aria-labelledby="confirmation-heading">
+          <div className="employee-confirmation-icon" aria-hidden="true">
+            {request.can_retry_submission ? "!" : "✓"}
+          </div>
+          <div>
+            <h2 id="confirmation-heading">
+              {request.can_retry_submission ? "Your request is saved" : "Your request has been submitted!"}
+            </h2>
+            <p>
+              {request.can_retry_submission
+                ? "We could not finish sending it to the review team yet."
+                : "We’ve received your request. You can track its progress here without contacting IT."}
+            </p>
+            {request.can_retry_submission && !sharedSignIn && (
+              <button type="button" onClick={retrySubmission} disabled={busy}>
+                {busy ? "Retrying…" : "Retry submission"}
+              </button>
+            )}
+          </div>
+        </section>
+
+        <div className="employee-tracking-meta">
+          <div className="employee-meta-row">
+            <span>Request ID</span>
+            <strong className="employee-request-id">{request.id}</strong>
+          </div>
+          <h2 id="tracking-heading" className="employee-request-title">
+            {request.title}
+          </h2>
+          <div className="employee-meta-row">
             <EmployeeStatus status={request.status} />
-          </p>
+            <span>Submitted: {formatDate(request.submitted_at)}</span>
+          </div>
+        </div>
+
+        <section aria-labelledby="progress-heading">
+          <h2 id="progress-heading">Request progress</h2>
           <ol className="employee-progress" aria-label="Request progress">
             {request.progress.map((step) => (
               <li key={step.id} className={`progress-${step.state}`}>
                 <span className="progress-marker" aria-hidden="true">
                   {step.state === "completed" ? "✓" : step.state === "rejected" ? "×" : ""}
                 </span>
-                <span>{step.label}</span>
+                <span className="employee-progress-label">
+                  <strong>{step.label}</strong>
+                  <small>
+                    {step.detail
+                      ? step.detail
+                      : step.state === "completed"
+                        ? (STEP_DONE[step.id] ?? "Completed")
+                        : step.state === "current"
+                          ? (STEP_NOW[step.id] ?? "Currently in progress")
+                          : step.state === "delayed"
+                            ? "Waiting for information"
+                            : step.state === "rejected"
+                              ? "Not approved"
+                              : "Pending"}
+                  </small>
+                </span>
                 <span className="sr-only">
                   {step.state === "completed"
                     ? "Completed"
@@ -231,133 +275,150 @@ export function EmployeeRequestDetailPage() {
           </ol>
         </section>
 
-        <section className="card" aria-labelledby="update-heading">
-          <h2 id="update-heading">Latest update</h2>
-          <p className="employee-update">{request.latest_update.message}</p>
-          <p className="muted">
-            {request.latest_update.from} · {formatDate(request.latest_update.updated_at)}
-          </p>
-          <dl className="employee-meta">
-            <div>
-              <dt>Reviewer</dt>
-              <dd>{request.assigned_reviewer ?? "Not assigned yet"}</dd>
-            </div>
-            <div>
-              <dt>Expected completion</dt>
-              <dd>
-                {request.expected_completion_at ? formatDate(request.expected_completion_at) : "Not available yet"}
-              </dd>
-            </div>
-          </dl>
-        </section>
-      </div>
-
-      <section className="card" aria-labelledby="action-heading">
-        <h2 id="action-heading">Action required</h2>
-        {request.action_required.required ? (
-          sharedSignIn ? (
-            <Alert kind="warn" title="The IT team needs more information">
-              Personal sign-in is required to send a response. Ask your administrator to enable individual Microsoft
-              Entra sign-in.
-            </Alert>
-          ) : (
-            <>
-              <Alert kind="warn" title="We need a little more information">
-                <p>Please answer the questions below so the review can continue.</p>
-                {request.action_required.questions.length > 0 && (
-                  <ul>
-                    {request.action_required.questions.map((question, index) => (
-                      <li key={index}>{question}</li>
-                    ))}
-                  </ul>
-                )}
+        {request.action_required.required && (
+          <section aria-labelledby="action-heading">
+            <h2 id="action-heading">Action required</h2>
+            {sharedSignIn ? (
+              <Alert kind="warn" title="The IT team needs more information">
+                Personal sign-in is required to send a response. Ask your administrator to enable individual Microsoft
+                Entra sign-in.
               </Alert>
-              {openMode ? (
-                <Alert kind="info">
-                  Follow-up responses must be attributed to an individual GitHub account. To keep using the portal
-                  without signing in, contact IT and include your request ID.
+            ) : (
+              <>
+                <Alert kind="warn" title="We need a little more information">
+                  <p>Please answer the questions below so the review can continue.</p>
+                  {request.action_required.questions.length > 0 && (
+                    <ul>
+                      {request.action_required.questions.map((question, index) => (
+                        <li key={index}>{question}</li>
+                      ))}
+                    </ul>
+                  )}
                 </Alert>
-              ) : !me.github.connected ? (
-                <Alert kind="info">
-                  Connect your GitHub account to send your response securely.{" "}
-                  <a href="/auth/github/connect">Connect GitHub</a>
-                </Alert>
-              ) : (
-                <form onSubmit={sendInformation}>
-                  <label htmlFor="employee-answer">Your response</label>
-                  <textarea
-                    id="employee-answer"
-                    rows={5}
-                    value={answer}
-                    onChange={(event) => setAnswer(event.target.value)}
-                  />
-                  <div className="field">
-                    <label htmlFor="employee-files">Supporting documents (optional)</label>
-                    <input
-                      id="employee-files"
-                      type="file"
-                      multiple
-                      accept={me.config.allowed_extensions.join(",")}
-                      onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
+                {openMode ? (
+                  <Alert kind="info">
+                    Follow-up responses must be attributed to an individual GitHub account. To keep using the portal
+                    without signing in, contact IT and include your request ID.
+                  </Alert>
+                ) : !me.github.connected ? (
+                  <Alert kind="info">
+                    Connect your GitHub account to send your response securely.{" "}
+                    <a href="/auth/github/connect">Connect GitHub</a>
+                  </Alert>
+                ) : (
+                  <form onSubmit={sendInformation}>
+                    <label htmlFor="employee-answer">Your response</label>
+                    <textarea
+                      id="employee-answer"
+                      rows={5}
+                      value={answer}
+                      onChange={(event) => setAnswer(event.target.value)}
                     />
-                    <p className="hint">
-                      Up to {me.config.max_files} files, {me.config.max_file_mb} MB each and {me.config.max_total_mb} MB
-                      total.
-                    </p>
-                    {files.length > 0 && (
-                      <ul>
-                        {files.map((file) => (
-                          <li key={`${file.name}-${file.size}-${file.lastModified}`}>{file.name}</li>
-                        ))}
-                      </ul>
-                    )}
-                    {fileError && (
-                      <p className="field-error" role="alert">
-                        {fileError}
+                    <div className="field">
+                      <label htmlFor="employee-files">Supporting documents (optional)</label>
+                      <input
+                        id="employee-files"
+                        type="file"
+                        multiple
+                        accept={me.config.allowed_extensions.join(",")}
+                        onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
+                      />
+                      <p className="hint">
+                        Up to {me.config.max_files} files, {me.config.max_file_mb} MB each and {me.config.max_total_mb}{" "}
+                        MB total.
                       </p>
-                    )}
-                  </div>
-                  <button type="submit" disabled={busy || !!fileError || (!answer.trim() && files.length === 0)}>
-                    {busy ? "Sending…" : "Provide information"}
-                  </button>
-                </form>
-              )}
-            </>
-          )
-        ) : (
-          <p className="employee-no-action">✓ No action required from you at this moment.</p>
+                      {files.length > 0 && (
+                        <ul>
+                          {files.map((file) => (
+                            <li key={`${file.name}-${file.size}-${file.lastModified}`}>{file.name}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {fileError && (
+                        <p className="field-error" role="alert">
+                          {fileError}
+                        </p>
+                      )}
+                    </div>
+                    <button type="submit" disabled={busy || !!fileError || (!answer.trim() && files.length === 0)}>
+                      {busy ? "Sending…" : "Provide information"}
+                    </button>
+                  </form>
+                )}
+              </>
+            )}
+          </section>
         )}
-      </section>
 
-      <section className="card" aria-labelledby="details-heading">
-        <h2 id="details-heading">Request details</h2>
-        <dl className="employee-details">
-          <div>
-            <dt>Request ID</dt>
-            <dd>{request.id}</dd>
+        <section className="employee-latest-update" aria-labelledby="update-heading">
+          <h2 id="update-heading">Latest update</h2>
+          <div className="employee-update">
+            <strong>{request.latest_update.from}</strong>
+            <p>{request.latest_update.message}</p>
+            <small>Last updated: {formatDate(request.latest_update.updated_at)}</small>
           </div>
-          <div>
-            <dt>Title</dt>
-            <dd>{request.title}</dd>
-          </div>
-          <div>
-            <dt>Problem description</dt>
-            <dd>{request.problem || "Not provided"}</dd>
-          </div>
-          <div>
-            <dt>Objective</dt>
-            <dd>{request.objective || "Not provided"}</dd>
-          </div>
-          <div>
-            <dt>Submitted</dt>
-            <dd>{formatDate(request.submitted_at)}</dd>
-          </div>
-          <div>
-            <dt>Current status</dt>
-            <dd>{status.label}</dd>
-          </div>
-        </dl>
+          {!request.action_required.required && (
+            <p className="employee-no-action">✓ No action required from you right now.</p>
+          )}
+        </section>
+
+        <div className="employee-tracking-actions">
+          <button
+            type="button"
+            className="secondary"
+            aria-expanded={showDetails}
+            aria-controls="employee-request-details"
+            onClick={() => setShowDetails((current) => !current)}
+          >
+            {showDetails ? "Hide request details" : "View request details"}
+          </button>
+          <Link className="button secondary" to="/requests">
+            Back to my requests
+          </Link>
+        </div>
+
+        {showDetails && (
+          <section id="employee-request-details" aria-labelledby="details-heading">
+            <h2 id="details-heading">Request details</h2>
+            <dl className="employee-details">
+              <div>
+                <dt>Request ID</dt>
+                <dd>{request.id}</dd>
+              </div>
+              <div>
+                <dt>Title</dt>
+                <dd>{request.title}</dd>
+              </div>
+              <div>
+                <dt>Problem description</dt>
+                <dd>{request.problem || "Not provided"}</dd>
+              </div>
+              <div>
+                <dt>Objective</dt>
+                <dd>{request.objective || "Not provided"}</dd>
+              </div>
+              <div>
+                <dt>Submitted</dt>
+                <dd>{formatDate(request.submitted_at)}</dd>
+              </div>
+              <div>
+                <dt>Assigned reviewer</dt>
+                <dd>{request.assigned_reviewer ?? "Not assigned yet"}</dd>
+              </div>
+              <div>
+                <dt>Expected completion</dt>
+                <dd>
+                  {request.expected_completion_at ? formatDate(request.expected_completion_at) : "Not available yet"}
+                </dd>
+              </div>
+            </dl>
+          </section>
+        )}
+
+        <p className="employee-tracking-footer">
+          You will receive a notification whenever your request status changes.
+        </p>
       </section>
-    </>
+    </div>
   );
 }

@@ -135,6 +135,12 @@ Open mode is rejected unless `APP_ENV` is `development`/`test` on loopback or, i
 operator confirms that an upstream IP allow-list restricts access. Anyone allowed through that
 network restriction can submit requests; tracking details still require each request's private key.
 
+For local open mode, set `BIND_HOST=127.0.0.1` in the same shell that holds the GitHub App settings.
+Uvicorn's `--host` flag alone does not set `BIND_HOST`, which the portal validates separately.
+If you change the port, update both Uvicorn's `--port` and `PUBLIC_BASE_URL`, then open the exact URL
+specified by `PUBLIC_BASE_URL`. In development, check `/api/docs` for `GET /api/employee/requests/{request_id}`
+to confirm the running backend supports tracking. `/healthz` alone does not distinguish an older build.
+
 For the isolated browser test (fake GitHub only):
 
 ```powershell

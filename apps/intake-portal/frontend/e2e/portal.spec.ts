@@ -30,9 +30,13 @@ test("open mode tracks anonymous submissions without exposing a shared request l
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await page.getByRole("button", { name: "Submit to AISDLC" }).click();
   await expect(page).toHaveURL(/\/my-requests\/req_/);
+  await expect(page.getByRole("heading", { name: "My Access Requests" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your request has been submitted" })).toBeVisible();
   await expect(page.getByText(/individual sign-in/)).toHaveCount(0);
-  const title = await page.locator(".employee-page-heading h1").textContent();
+  await expect(page.getByRole("button", { name: "View request details" })).toBeVisible();
+  await page.getByRole("button", { name: "View request details" }).click();
+  await expect(page.getByRole("heading", { name: "Request details" })).toBeVisible();
+  const title = await page.locator(".employee-request-title").textContent();
   const trackingPath = new URL(page.url()).pathname;
 
   await page.goto("/requests");
@@ -121,8 +125,8 @@ test("requirement boxes and uploads create the issue, then label it", async ({ b
   expect(payload.pasted_text).toContain("Success criteria: Requests are tracked within one day.");
   await expect(page).toHaveURL(/\/my-requests\/req_/);
   await expect(page.getByRole("heading", { name: "Your request has been submitted" })).toBeVisible();
-  await expect(page.getByText("Under review", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("list", { name: "Request progress" })).toContainText("IT review");
+  await expect(page.getByText(/Under review/).first()).toBeVisible();
+  await expect(page.getByRole("list", { name: "Request progress" })).toContainText("BRD generation");
   await expect(page.getByRole("link", { name: /GitHub issue #\d+/ })).toHaveCount(0);
   requestUrl = new URL(page.url()).pathname.replace("/my-requests/", "/requests/");
 
@@ -153,7 +157,7 @@ test("AISDLC asks a question and the requester answers as themself", async ({ br
   await page.getByLabel("Your response").fill(CLEAR);
   await page.getByRole("button", { name: "Provide information" }).click();
   await expect(page.getByText("Thanks—your information was sent to the IT team.")).toBeVisible();
-  await expect(page.getByText("Under review", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/Under review/).first()).toBeVisible();
 
   const state = await fakeState(page);
   const all = Object.values(state.comments).flat() as { author: string; body: string }[];

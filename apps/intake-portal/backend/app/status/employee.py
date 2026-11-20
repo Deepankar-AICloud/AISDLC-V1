@@ -41,7 +41,51 @@ def employee_status(status: str, snapshot: dict[str, Any]) -> str:
     return "submitted"
 
 
-def employee_progress(status: str) -> list[dict[str, str]]:
+PIPELINE = (
+    ("brd", "BRD generation", "Business requirements document"),
+    ("prd", "PRD generation", "Product requirements document"),
+    ("epic", "Epics and user stories", "Work broken into epics and stories"),
+    ("architecture", "Architecture design", "Solution architecture"),
+    ("nfr", "Non-functional requirements", "Performance, security and quality needs"),
+    ("task", "Task breakdown", "Implementation tasks"),
+    ("code", "Code generation", "Working code"),
+)
+
+
+def pipeline_progress(status: str, snapshot: dict[str, Any]) -> list[dict[str, str]]:
+    """Per-artifact progress built from the real stage pull requests."""
+    stages = {s.get("agent"): s for s in snapshot.get("stages") or []}
+    done_all = status == "completed"
+    steps: list[dict[str, str]] = [
+        {"id": "submitted", "label": "Request submitted", "state": "completed", "detail": "Request received"}
+    ]
+    focus_used = False
+    for step_id, label, what in PIPELINE:
+        if step_id == "code" and "code" not in stages:
+            continue
+        stage = stages.get(step_id)
+        if done_all or (stage and stage.get("state") == "merged"):
+            state, detail = "completed", f"{what} generated and approved"
+        elif stage and stage.get("state") == "open":
+            state, detail, focus_used = "current", f"{what} generated, waiting for review", True
+        elif not focus_used and status not in {"rejected"}:
+            focus_used = True
+            if status == "more_information_required":
+                state, detail = "delayed", "Waiting for more information from you"
+            else:
+                state, detail = "current", f"{what} is being prepared"
+        elif not focus_used and status == "rejected":
+            focus_used = True
+            state, detail = "rejected", "Request closed before this step"
+        else:
+            state, detail = "pending", "Not started"
+        steps.append({"id": step_id, "label": label, "state": state, "detail": detail})
+    return steps
+
+
+def employee_progress(status: str, snapshot: dict[str, Any] | None = None) -> list[dict[str, str]]:
+    if snapshot is not None and snapshot.get("stages") is not None:
+        return pipeline_progress(status, snapshot)
     if status == "submitted":
         current = 1
     elif status in {"under_review", "more_information_required"}:

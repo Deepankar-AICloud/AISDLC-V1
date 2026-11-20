@@ -143,7 +143,12 @@ export type EmployeeRequest = {
   submitted_at: string;
   last_updated_at: string;
   latest_update: { from: string; message: string; updated_at: string };
-  progress: { id: string; label: string; state: "completed" | "current" | "pending" | "delayed" | "rejected" }[];
+  progress: {
+    id: string;
+    label: string;
+    detail?: string;
+    state: "completed" | "current" | "pending" | "delayed" | "rejected";
+  }[];
   action_required: { required: boolean; questions: string[] };
   assigned_reviewer: string | null;
   expected_completion_at: string | null;

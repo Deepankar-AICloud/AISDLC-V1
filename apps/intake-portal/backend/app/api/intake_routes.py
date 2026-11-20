@@ -136,7 +136,7 @@ def employee_request_dict(req: IntakeRequest, db: Session, user: User, *, detail
         "submitted_at": _employee_timestamp(req.created_at),
         "last_updated_at": latest_update["updated_at"],
         "latest_update": latest_update,
-        "progress": employee_progress(status),
+        "progress": employee_progress(status, {**snap, "stages": snap.get("stages") or []}),
         "action_required": {
             "required": action_required,
             "questions": list(snap.get("questions") or []) if action_required else [],
