@@ -52,13 +52,18 @@ PIPELINE = (
 )
 
 
-def application_url(snapshot: dict[str, Any]) -> str | None:
-    """Best known URL of the deployed application (production, then staging, then dev)."""
+def application_url(snapshot: dict[str, Any], fallback: str = "", status: str = "") -> str | None:
+    """Best known URL of the deployed application (production, then staging, then dev).
+
+    Falls back to the configured URL once the request is complete and GitHub carries no URL.
+    """
     by_env = {d.get("environment"): d for d in snapshot.get("deployments") or []}
     for env in ("production", "staging", "dev"):
         d = by_env.get(env)
         if d and d.get("state") == "success" and d.get("url"):
             return str(d["url"])
+    if status == "completed" and fallback.startswith(("https://", "http://")):
+        return fallback
     return None
 
 

@@ -98,7 +98,9 @@ def request_dict(req: IntakeRequest, *, detail: bool = False) -> dict[str, Any]:
     return out
 
 
-def employee_request_dict(req: IntakeRequest, db: Session, user: User, *, detail: bool = False) -> dict[str, Any]:
+def employee_request_dict(
+    req: IntakeRequest, db: Session, user: User, *, detail: bool = False, app_url: str = ""
+) -> dict[str, Any]:
     snap = req.status_snapshot or {}
     status = employee_status(req.status, snap)
     assignments = list(db.scalars(select(Assignment).where(Assignment.request_id == req.id)))
@@ -143,7 +145,7 @@ def employee_request_dict(req: IntakeRequest, db: Session, user: User, *, detail
         },
         "assigned_reviewer": assigned_reviewer,
         "expected_completion_at": None,
-        "application_url": application_url(snap),
+        "application_url": application_url(snap, app_url, status),
         "can_retry_submission": req.status == "submit_failed",
     }
     if detail:
@@ -234,7 +236,10 @@ def submit(
     if c.settings.entra_requester_role not in (user.roles or []):
         raise ApiError(403, "requester_role_required", "Submitting needs the Requester role in the portal.")
     req, created = IntakeService(c).submit(db, user, body.model_dump(), idempotency_key)
-    response: dict[str, Any] = {"created": created, "request": employee_request_dict(req, db, user, detail=True)}
+    response: dict[str, Any] = {
+        "created": created,
+        "request": employee_request_dict(req, db, user, detail=True, app_url=c.settings.application_url),
+    }
     if c.settings.auth_mode == "open":
         response["tracking_token"] = _issue_tracking_token(db, req.id)
     return response
@@ -254,7 +259,7 @@ def employee_requests(
         .order_by(IntakeRequest.created_at.desc())
         .limit(200)
     ).all()
-    return {"requests": [employee_request_dict(row, db, user) for row in rows]}
+    return {"requests": [employee_request_dict(row, db, user, app_url=c.settings.application_url) for row in rows]}
 
 
 @router.get("/employee/requests/{request_id}")
@@ -269,7 +274,7 @@ def employee_request(
     req = _load_employee_request(db, c, user, request_id, tracking_token)
     if req.issue_number and (req.last_synced_at is None or req.last_synced_at < utcnow() - timedelta(seconds=30)):
         sync_request(c, db, req)
-    return employee_request_dict(req, db, user, detail=True)
+    return employee_request_dict(req, db, user, detail=True, app_url=c.settings.application_url)
 
 
 @router.post("/employee/requests/{request_id}/information")
@@ -359,7 +364,7 @@ def retry_submit(
     if req.status != "submit_failed":
         raise ApiError(409, "not_failed", "This submission is not in a failed state.")
     IntakeService(c).run_submit(db, user, req)
-    return employee_request_dict(req, db, user, detail=True)
+    return employee_request_dict(req, db, user, detail=True, app_url=c.settings.application_url)
 
 
 class AnswerBody(BaseModel):

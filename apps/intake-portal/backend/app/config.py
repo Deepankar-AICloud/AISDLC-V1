@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     app_env: Literal["development", "test", "production"] = "production"
     bind_host: str = "0.0.0.0"  # noqa: S104 - container default; dev bypass requires loopback
     public_base_url: str = "http://localhost:8000"
+    # Link shown to requesters once their request is complete when GitHub deployments carry no URL
+    # (for example the DEV site, https://<app>.azurewebsites.net). Must be an http(s) URL.
+    application_url: str = ""
     log_level: str = "INFO"
     data_dir: Path = Path("./var")
     database_url: str = "sqlite:///./var/portal.db"

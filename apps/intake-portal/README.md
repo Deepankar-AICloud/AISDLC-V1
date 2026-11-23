@@ -137,6 +137,10 @@ network restriction can submit requests; tracking details still require each req
 
 For local open mode, set `BIND_HOST=127.0.0.1` in the same shell that holds the GitHub App settings.
 Uvicorn's `--host` flag alone does not set `BIND_HOST`, which the portal validates separately.
+Optional: set `APPLICATION_URL` (an http(s) URL, e.g. the DEV site) to show requesters a link to the application once
+their request is complete and GitHub deployments carry no URL. Deployments that publish an `environment_url` take
+precedence.
+
 If you change the port, update both Uvicorn's `--port` and `PUBLIC_BASE_URL`, then open the exact URL
 specified by `PUBLIC_BASE_URL`. In development, check `/api/docs` for `GET /api/employee/requests/{request_id}`
 to confirm the running backend supports tracking. `/healthz` alone does not distinguish an older build.

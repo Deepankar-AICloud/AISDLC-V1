@@ -201,3 +201,13 @@ def test_deployment_step_follows_stages_and_environments():
     failed = {"stages": _all_merged(), "deployments": [{"environment": "staging", "state": "failure", "url": ""}]}
     assert employee_progress("in_progress", failed)[-1]["state"] == "delayed"
     assert application_url(failed) is None
+
+
+def test_application_url_falls_back_to_configured_url_when_complete():
+    from app.status.employee import application_url
+
+    assert application_url({}, "https://app.example", "completed") == "https://app.example"
+    assert application_url({}, "https://app.example", "in_progress") is None
+    assert application_url({}, "javascript:alert(1)", "completed") is None
+    live = {"deployments": [{"environment": "dev", "state": "success", "url": "https://dev.example"}]}
+    assert application_url(live, "https://app.example", "completed") == "https://dev.example"
