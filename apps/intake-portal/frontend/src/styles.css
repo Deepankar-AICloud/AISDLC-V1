@@ -163,6 +163,7 @@ label {
   margin: 0.15rem 0 0.5rem;
 }
 input[type="text"],
+input[type="search"],
 input[type="password"],
 input:not([type]),
 textarea,
