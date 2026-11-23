@@ -14,6 +14,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    globals: true
+    globals: true,
+    // Only SmartServe's own tests; nested apps (e.g. src/frontend/calculator) run their own suites.
+    include: ['src/**/*.{test,spec}.{ts,tsx}']
   }
 });
