@@ -16,12 +16,15 @@ Agents never call the next agent directly (prompt rule 9).
 """
 from __future__ import annotations
 
+import shlex
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+from ..apps import MANIFEST as APP_MANIFEST, ManifestError, owning_app
+from ..apps import discover as discover_apps
 from ..common.config import REPO_ROOT, agents_config, run_reports_dir
 from ..common.llm import LLMResult, LLMUsage, run_llm
 from ..common.logging_util import StructuredLogger, new_run_id
@@ -37,6 +40,10 @@ from ..quality.diagnosis import diagnose, REQUEST_HUMAN_INFO, HUMAN as DIAG_HUMA
 from ..telemetry import Telemetry
 from .state_store import WorkflowState, load_state, save_state
 from .states import AGENT_TO_STATE, PIPELINE_STATES, STAGE_FLOW, STATE_TO_AGENT, State
+
+# Files QC must be able to build/test; anything else (docs, config, infra) is reviewed only.
+_SOURCE_SUFFIXES = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue", ".svelte",
+                    ".cs", ".py", ".java", ".go", ".rs", ".html", ".css", ".scss"}
 
 
 @dataclass
@@ -165,8 +172,8 @@ class Orchestrator:
             qc_fail_count=st.retries.get(agent_key, 0),
             context_len=len(gen_context),
         )
-        human_selected = st.selected_models.get(agent_key)
-        override_reason = st.model_overrides.get(agent_key)
+        human_selected = st.selected_models.get(agent_key) or st.selected_models.get("*")
+        override_reason = st.model_overrides.get(agent_key) or st.model_overrides.get("*")
         decision, proceed = resolve_model(
             rec, agent=agent_key, mode=mode,
             human_selected=human_selected, override_reason=override_reason,
@@ -474,17 +481,50 @@ class Orchestrator:
         """Build and test each changed project; return (critical issues, log)."""
         changed = self._git("diff", "--name-only", "--", *allowed).splitlines()
         commands: list[tuple[str, list[str], Path]] = []
+        issues: list[str] = []
+        log: list[str] = []
+        try:
+            apps = discover_apps()
+        except ManifestError as exc:
+            apps = []
+            issues.append(f"Invalid app manifest: {exc}")
+        verified: set[str] = set()
+        changed_apps = {a.name: a for p in changed if (a := owning_app(p, apps))}
+        for app in changed_apps.values():
+            app_dir = REPO_ROOT / app.path
+            for step in ("install", "build", "test"):
+                command = getattr(app, step)
+                if command:
+                    commands.append((f"{app.name}: {command}", shlex.split(command), app_dir))
+            if not (app.build and app.test):
+                issues.append(f"App '{app.name}' must declare both a build and a test command "
+                              f"in {app.path}/{APP_MANIFEST}.")
+            verified.update(p for p in changed if owning_app(p, apps) is app)
+        backend_changed = [p for p in changed if p.startswith("src/backend/")]
         for sln in sorted((REPO_ROOT / "src" / "backend").glob("*.sln")):
-            if any(p.startswith("src/backend/") for p in changed):
+            if backend_changed:
                 commands += [("dotnet build", ["dotnet", "build", str(sln)], REPO_ROOT),
                              ("dotnet test", ["dotnet", "test", str(sln), "--no-build"], REPO_ROOT)]
+                verified.update(backend_changed)
         frontend_root = REPO_ROOT / "src" / "frontend"
-        for project in self._frontend_projects(changed, frontend_root):
+        app_dirs = {REPO_ROOT / a.path for a in apps}
+        for project in self._frontend_projects(
+                [p for p in changed if p not in verified], frontend_root):
+            if project in app_dirs:
+                continue
             commands += [("npm install", ["npm", "install", "--no-audit", "--no-fund"], project),
                          ("npm run build", ["npm", "run", "build"], project),
                          ("vitest", ["npx", "vitest", "run", "--passWithNoTests"], project)]
-        issues: list[str] = []
-        log: list[str] = []
+            prefix = project.relative_to(REPO_ROOT).as_posix() + "/"
+            verified.update(p for p in changed if p.startswith(prefix))
+        unverified = [p for p in changed
+                      if p not in verified and Path(p).suffix.lower() in _SOURCE_SUFFIXES]
+        if unverified:
+            issues.append(
+                "These source files are not part of any project the pipeline can build and test, "
+                "so the change cannot be verified. Put a new standalone app in src/apps/<name>/ "
+                f"with an {APP_MANIFEST} manifest (see scripts/sdlc/apps.py):\n"
+                + "\n".join(f"- {p}" for p in unverified[:50]))
         for name, cmd, cwd in commands:
             if shutil.which(cmd[0]) is None:
                 issues.append(f"{name}: '{cmd[0]}' is not installed, so the change could not be verified.")

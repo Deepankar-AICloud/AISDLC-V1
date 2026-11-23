@@ -12,7 +12,9 @@ version: 1
 #                 requires it (default for this project)
 #   AUTO        - router selects automatically, no confirmation
 # Overridable at runtime via the MODEL_SELECTION_MODE env var.
-model_selection_mode: RECOMMENDED
+# Model choice is optional: stages run automatically, and anyone can still pin a model for the
+# remaining stages with `/model select <model> [reason]` (clear it with `/model auto`).
+model_selection_mode: AUTO
 
 # Model retried once when Copilot reports the selected model is not available
 # to the token's account (plan/org policy). 'auto' lets Copilot pick an allowed
@@ -23,34 +25,34 @@ unavailable_model_fallback: auto
 # model_selection_mode when an agent is absent. The MODEL_SELECTION_MODE env
 # var (used for testing) still overrides everything.
 selection_modes:
-  brd: RECOMMENDED
-  prd: RECOMMENDED
+  brd: AUTO
+  prd: AUTO
   epic: AUTO
-  architecture: RECOMMENDED
-  nfr: RECOMMENDED
+  architecture: AUTO
+  nfr: AUTO
   task: AUTO
-  code: RECOMMENDED
+  code: AUTO
   code_review: AUTO
   functional_test: AUTO
-  sast: RECOMMENDED
-  dast: RECOMMENDED
+  sast: AUTO
+  dast: AUTO
   release: MANUAL          # production release is mandatory human control
 
 # Human model-confirmation gate per artifact/agent (stored in config, not
 # hardcoded in agents). true = pause for human model confirmation before
 # generation when mode is RECOMMENDED/MANUAL.
 confirmation_gates:
-  brd: true
-  prd: true
+  brd: false
+  prd: false
   epic: false
-  architecture: true
-  nfr: true
+  architecture: false
+  nfr: false
   task: false
-  code: true
+  code: false
   code_review: false
   functional_test: false
-  sast: true
-  dast: true
+  sast: false
+  dast: false
   release: true
 
 # Provider abstraction. The LLM runner (Copilot CLI/SDK) maps these names.
@@ -58,6 +60,14 @@ providers:
   copilot:
     runner: copilot-cli            # usage_source will be 'unavailable' for token counts
     enabled: true
+
+# GitHub Copilot Fusion: Copilot routes and orchestrates models per task (single, cascade or
+# critique). When enabled, every stage uses this model id with the Copilot CLI instead of a
+# tier model; the tiers below remain the fallback and the history/alternatives shown to users.
+# If Fusion is not available to the token's plan, `unavailable_model_fallback` applies.
+fusion:
+  enabled: true
+  model: fusion
 
 # Capability tiers (see prompt sections 24-25).
 tiers:

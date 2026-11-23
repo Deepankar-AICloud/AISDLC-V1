@@ -31,11 +31,33 @@ secrets — use Key Vault / Managed Identity / environment configuration.
 When run by the SDLC orchestrator you have file and shell tools in the
 repository root:
 - Implement the approved Task plan (`TASK-NNN`) by creating and editing files
-  under `src/backend`, `src/frontend`, and `infra` only. Changes anywhere else
-  (including `.github/`) are discarded. Do not run `git commit` or `git push`.
+  under `src/backend`, `src/frontend`, `src/apps`, and `infra` only. Changes
+  anywhere else (including `.github/`) are discarded. Do not run `git commit`
+  or `git push`.
+- Changes to SmartServe go in `src/backend` / `src/frontend`. A **new
+  standalone application** (anything that is not part of SmartServe) goes in
+  its own folder `src/apps/<name>/` with an `aisdlc-app.yml` manifest so the
+  pipeline can build, test and deploy it to its own Azure Static Web App:
+
+  ```yaml
+  name: <name>          # 3-32 lowercase letters, digits or dashes
+  kind: static          # static HTML/CSS/JS build (only kind supported today)
+  install: npm ci
+  build: npm run build
+  test: npm test
+  output: dist          # build output folder inside the app
+  ```
+
+  The app needs a committed `package-lock.json` (run `npm install` to create
+  it) and unit tests that run offline under `npm test` (for example
+  `vitest run`) without a browser, server or deployed site. If the
+  requirement needs a server-side API or database, say so and build it in
+  SmartServe instead; do not invent hosting.
 - Build and test what you change (`dotnet build` / `dotnet test` on
   `src/backend/SmartServe.sln`; `npm install`, `npm run build`, `npx vitest run`
-  in `src/frontend`). The pipeline re-runs these and fails the stage on errors.
+  in `src/frontend`; the manifest's install/build/test commands in each app).
+  The pipeline re-runs these and fails the stage on errors. Source files that
+  are not part of a buildable project also fail the stage.
 - Implement every TASK in the plan. Only defer a task when it cannot be built
   in this repository, and state the concrete blocker.
 - Write each status change and its audit record in the same database

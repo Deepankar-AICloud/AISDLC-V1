@@ -1,18 +1,25 @@
 """Apply a human model confirmation/override, then clear the pause.
 
 Invoked by the feedback handler when a human runs `/model approve` or
-`/model select <model> [reason]`. Sets the selected model for the paused stage
-and records the override reason; the orchestrator resumes on the next dispatch.
+`/model select <model> [reason]`. When a stage is paused for model confirmation it sets the
+model for that stage and the orchestrator resumes on the next dispatch. Otherwise (model choice
+is optional) `/model select <model>` pins a model for every remaining stage, and
+`/model select auto` returns to automatic selection.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from typing import Optional
 
 from .model_router import confirmation_required  # noqa: F401 (kept for parity)
 from .orchestrator.state_store import load_state, save_state
+
+# Key in selected_models/model_overrides for a model pinned for every remaining stage.
+ALL_STAGES = "*"
+MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,14 +33,41 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     st = load_state(args.issue, args.run_id)
-    if st is None or not st.pending_model_confirmation:
-        print(json.dumps({"ok": False, "error": "no pending model confirmation"}))
+    if st is None:
+        print(json.dumps({"ok": False, "error": "no SDLC state for this issue"}))
         return 1
+
+    chosen_arg = (args.model or "").strip()
+    if chosen_arg and not MODEL_NAME.fullmatch(chosen_arg):
+        print(json.dumps({"ok": False, "error": "invalid model name"}))
+        return 1
+
+    if not st.pending_model_confirmation:
+        # Model choice is optional: without a paused stage, `/model select <model>` pins a model
+        # for every remaining stage and `/model select auto` returns to automatic selection.
+        if not chosen_arg:
+            print(json.dumps({"ok": False, "error": "no stage is waiting; use /model select <model>"}))
+            return 1
+        if chosen_arg.lower() == "auto":
+            st.selected_models.pop(ALL_STAGES, None)
+            st.model_overrides.pop(ALL_STAGES, None)
+        else:
+            st.selected_models[ALL_STAGES] = chosen_arg
+            if args.reason:
+                st.model_overrides[ALL_STAGES] = args.reason
+        save_state(st)
+        print(json.dumps({
+            "ok": True, "scope": "remaining stages",
+            "selected": None if chosen_arg.lower() == "auto" else chosen_arg,
+            "source": "automatic" if chosen_arg.lower() == "auto" else "human_override",
+            "reason": args.reason, "resume": False,
+        }))
+        return 0
 
     pending = st.pending_model_confirmation
     agent = pending.get("agent")
     recommended = pending.get("recommended_model")
-    chosen = args.model or recommended
+    chosen = chosen_arg or recommended
 
     st.selected_models[agent] = chosen
     if chosen != recommended and args.reason:
@@ -45,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
         "ok": True, "agent": agent, "recommended": recommended,
         "selected": chosen,
         "source": "human_override" if chosen != recommended else "router_recommendation",
-        "reason": args.reason,
+        "reason": args.reason, "resume": True,
     }))
     return 0
 

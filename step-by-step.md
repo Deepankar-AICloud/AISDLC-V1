@@ -117,15 +117,18 @@ recommendation stage (separate from artifact approval):
    the best configured/available model, with alternatives, a reason, and
    **estimates** (labeled ESTIMATE / N·A — never fabricated).
 2. Behavior is driven by `model_selection_mode` in `config/models.yml`
-   (`MANUAL` / `RECOMMENDED` / `AUTO`; default `RECOMMENDED`) and the per-stage
-   `confirmation_gates`.
-3. If a gate requires confirmation (BRD, PRD, Architecture, NFR, Code, Security,
-   Release), the stage **pauses** at 🚦 `AWAITING_MODEL_CONFIRMATION` and the
-   workflow posts the recommendation on the issue.
-4. The human replies: `/model approve`, `/model select <model> [reason]`,
-   `/model compare`, or `/model status`. The choice (recommended vs override +
-   reason) is recorded for the Final Model Decision Report, and generation
-   begins with the confirmed model. In `AUTO` mode this step is automatic.
+   (`MANUAL` / `RECOMMENDED` / `AUTO`; default `AUTO`) and the per-stage
+   `confirmation_gates`. With `fusion.enabled: true`, every stage runs on
+   **GitHub Copilot Fusion** (`--model fusion`, which routes each request to a
+   suitable model); QC still uses a different model than the generator.
+3. Model selection is **optional**. Only the release gate pauses at 🚦
+   `AWAITING_MODEL_CONFIRMATION` by default; other stages start immediately.
+   Artifact PR approvals by a human are unchanged.
+4. At any time a human may reply `/model select <model> [reason]` to pin a
+   model for the remaining stages (or to answer a paused gate),
+   `/model select auto` to return to Fusion, or `/model approve`,
+   `/model compare`, `/model status`. The choice (recommended vs override +
+   reason) is recorded for the Final Model Decision Report.
 
 ### Step 2 — BRD generation (first agent)
 4. 🚦 State `REQUIREMENT_RECEIVED → BRD_GENERATION`.
@@ -164,21 +167,30 @@ recommendation stage (separate from artifact approval):
 
 ### Step 5 — Code + Unit Test
 12. 🤖 **Engineer Agent** implements `TASK-*` into `src/backend` / `src/frontend`
-    with tests. 🔎 Code QC here is **deterministic-first** (build, lint, unit
-    tests, coverage ≥ threshold).
+    with tests. A new standalone app (not part of SmartServe) goes in
+    `src/apps/<name>/` with an `aisdlc-app.yml` manifest (name, kind `static`,
+    install/build/test commands, output folder — see `scripts/sdlc/apps.py`).
+    🔎 Code QC here is **deterministic-first**: it builds and tests every changed
+    project (SmartServe or app manifest), and fails the stage if changed source
+    files belong to no buildable project.
 13. 👤 Code PR requires **CODEOWNERS** review. 🤖 **Code Review Agent** adds a
     semantic review (security/OWASP, conventions, test coverage, traceability).
 
 ### Step 6 — CI & Security (deterministic gates)
 14. On the code PR, ⚙️ `ci.yml` runs: restore → build → test → coverage (both
-    backend `.NET` and frontend `React`).
+    backend `.NET` and frontend `React`) plus install → build → test for each
+    changed standalone app.
 15. ⚙️ `security.yml` runs **CodeQL SAST** + **secret scan**. Blocking severity is
     policy-driven (`config/quality-gates.yml` → `security.blocking_severity`).
 16. On all-green **merge to `main`**.
 
 ### Step 7 — DEV deployment
-17. ⚙️ `deploy-dev.yml` (OIDC login, no secrets): Bicep provision → publish backend
-    → deploy API + web App Services → **smoke test** `/health`. Failure stops the
+17. ⚙️ `deploy-dev.yml` (OIDC login, no secrets): when SmartServe changed, Bicep
+    provision → publish backend → deploy API + web App Services → **smoke test**
+    `/health`. Each changed standalone app is built, tested and deployed to its own
+    **Azure Static Web App** (`swa-<name>-dev`, created on first deploy, default
+    security headers) and recorded as GitHub deployment `dev-<name>`, which the
+    intake portal links to. A manual run deploys everything. Failure stops the
     pipeline (fail-safe).
 18. 🤖 **Functional Test** / **Test Automation** validate behavior against DEV.
 

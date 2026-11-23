@@ -85,3 +85,53 @@ jobs:
         working-directory: src/frontend
         continue-on-error: true
         run: npm audit --audit-level=high
+
+  plan-apps:
+    name: Select standalone apps
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.plan.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Changed apps (all apps on manual runs)
+        id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          ARGS=()
+          if [[ -n "$BASE" ]]; then
+            git diff --name-only "$BASE...HEAD" > /tmp/changed.txt
+            ARGS=(--changed-file /tmp/changed.txt)
+          fi
+          python3 -m scripts.sdlc.apps plan "${ARGS[@]}" | grep '^apps=' | tee -a "$GITHUB_OUTPUT"
+
+  apps:
+    name: App ${{ matrix.app.name }}
+    needs: plan-apps
+    if: needs.plan-apps.outputs.apps != '[]' && needs.plan-apps.outputs.apps != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.plan-apps.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install, build and test
+        working-directory: ${{ matrix.app.path }}
+        env:
+          INSTALL: ${{ matrix.app.install }}
+          BUILD: ${{ matrix.app.build }}
+          TEST: ${{ matrix.app.test }}
+        run: |
+          bash -c "$INSTALL"
+          bash -c "$BUILD"
+          bash -c "$TEST"
+      - name: npm audit (high)
+        working-directory: ${{ matrix.app.path }}
+        continue-on-error: true
+        run: npm audit --audit-level=high
