@@ -99,10 +99,16 @@ def request_dict(req: IntakeRequest, *, detail: bool = False) -> dict[str, Any]:
 
 
 def employee_request_dict(
-    req: IntakeRequest, db: Session, user: User, *, detail: bool = False, app_url: str = ""
+    req: IntakeRequest,
+    db: Session,
+    user: User,
+    *,
+    detail: bool = False,
+    app_url: str = "",
+    final_env: str = "dev",
 ) -> dict[str, Any]:
     snap = req.status_snapshot or {}
-    status = employee_status(req.status, snap)
+    status = employee_status(req.status, snap, final_env)
     assignments = list(db.scalars(select(Assignment).where(Assignment.request_id == req.id)))
     reviewers = [
         a.github_login
@@ -126,7 +132,7 @@ def employee_request_dict(
     else:
         latest_update = {
             "from": "IT team",
-            "message": default_employee_update(status, snap),
+            "message": default_employee_update(status, snap, final_env),
             "updated_at": _employee_timestamp(req.updated_at),
         }
 
@@ -138,14 +144,14 @@ def employee_request_dict(
         "submitted_at": _employee_timestamp(req.created_at),
         "last_updated_at": latest_update["updated_at"],
         "latest_update": latest_update,
-        "progress": employee_progress(status, {**snap, "stages": snap.get("stages") or []}),
+        "progress": employee_progress(status, {**snap, "stages": snap.get("stages") or []}, final_env),
         "action_required": {
             "required": action_required,
             "questions": list(snap.get("questions") or []) if action_required else [],
         },
         "assigned_reviewer": assigned_reviewer,
         "expected_completion_at": None,
-        "application_url": application_url(snap, app_url, status),
+        "application_url": application_url(snap, app_url, status, final_env),
         "can_retry_submission": req.status == "submit_failed",
     }
     if detail:
@@ -238,7 +244,14 @@ def submit(
     req, created = IntakeService(c).submit(db, user, body.model_dump(), idempotency_key)
     response: dict[str, Any] = {
         "created": created,
-        "request": employee_request_dict(req, db, user, detail=True, app_url=c.settings.application_url),
+        "request": employee_request_dict(
+            req,
+            db,
+            user,
+            detail=True,
+            app_url=c.settings.application_url,
+            final_env=c.settings.release_target_environment,
+        ),
     }
     if c.settings.auth_mode == "open":
         response["tracking_token"] = _issue_tracking_token(db, req.id)
@@ -259,7 +272,14 @@ def employee_requests(
         .order_by(IntakeRequest.created_at.desc())
         .limit(200)
     ).all()
-    return {"requests": [employee_request_dict(row, db, user, app_url=c.settings.application_url) for row in rows]}
+    return {
+        "requests": [
+            employee_request_dict(
+                row, db, user, app_url=c.settings.application_url, final_env=c.settings.release_target_environment
+            )
+            for row in rows
+        ]
+    }
 
 
 @router.get("/employee/requests/{request_id}")
@@ -274,7 +294,9 @@ def employee_request(
     req = _load_employee_request(db, c, user, request_id, tracking_token)
     if req.issue_number and (req.last_synced_at is None or req.last_synced_at < utcnow() - timedelta(seconds=30)):
         sync_request(c, db, req)
-    return employee_request_dict(req, db, user, detail=True, app_url=c.settings.application_url)
+    return employee_request_dict(
+        req, db, user, detail=True, app_url=c.settings.application_url, final_env=c.settings.release_target_environment
+    )
 
 
 @router.post("/employee/requests/{request_id}/information")
@@ -364,7 +386,9 @@ def retry_submit(
     if req.status != "submit_failed":
         raise ApiError(409, "not_failed", "This submission is not in a failed state.")
     IntakeService(c).run_submit(db, user, req)
-    return employee_request_dict(req, db, user, detail=True, app_url=c.settings.application_url)
+    return employee_request_dict(
+        req, db, user, detail=True, app_url=c.settings.application_url, final_env=c.settings.release_target_environment
+    )
 
 
 class AnswerBody(BaseModel):

@@ -247,6 +247,37 @@ def test_deployment_step_shows_dev_url_even_when_staging_fails():
     assert "url" not in employee_progress("in_progress", {"stages": _all_merged()})[-1]
 
 
+def test_release_target_dev_completes_request_and_ignores_later_environments():
+    from app.status.employee import application_url, default_employee_update
+
+    snap = {
+        "completed": True,
+        "stages": _all_merged(),
+        "deployments": [
+            {"environment": "dev", "state": "success", "url": "https://dev.example"},
+            {"environment": "staging", "state": "failure", "url": ""},
+        ],
+    }
+    status = employee_status("complete", snap, "dev")
+    assert status == "completed"
+    step = employee_progress(status, snap, "dev")[-1]
+    assert step == {
+        "id": "deployment",
+        "label": "Deployment",
+        "url": "https://dev.example",
+        "state": "completed",
+        "detail": "Live in the dev environment",
+    }
+    assert application_url(snap, final_env="dev") == "https://dev.example"
+    assert default_employee_update(status, snap, "dev") == (
+        "Your request has been completed. Your application is live in the dev environment."
+    )
+
+    waiting = {"completed": True, "stages": _all_merged()}
+    assert employee_status("complete", waiting, "dev") == "in_progress"
+    assert employee_progress("in_progress", waiting, "dev")[-1]["detail"] == "Waiting to be deployed"
+
+
 def test_deployment_url_is_taken_from_any_status():
     from app.status.tracker import deployment_url, fetch_deployments
 

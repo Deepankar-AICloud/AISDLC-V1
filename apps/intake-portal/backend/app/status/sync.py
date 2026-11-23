@@ -15,7 +15,7 @@ from ..container import Container
 from ..db import Assignment, GitHubLink, IntakeRequest, User, utcnow
 from ..github import codeowners
 from ..github.http import GitHubError
-from .employee import is_live_in_production
+from .employee import is_released
 from .tracker import build_snapshot
 
 log = logging.getLogger(__name__)
@@ -131,8 +131,10 @@ class Poller:
                 )
             ).all()
             for req in due:
-                # Generation-complete requests keep syncing until production is live, so deployments show up.
-                if req.status == "complete" and is_live_in_production(req.status_snapshot or {}):
+                # Generation-complete requests keep syncing until they reach the release target, so
+                # deployments show up.
+                target = self.c.settings.release_target_environment
+                if req.status == "complete" and is_released(req.status_snapshot or {}, target):
                     continue
                 if req.last_synced_at and req.last_synced_at > cutoff:
                     continue

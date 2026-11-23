@@ -16,24 +16,34 @@ STEPS = (
 ACTIVE_RUN_STATES = {"queued", "in_progress", "waiting", "pending"}
 
 
-def _deployment_states(snapshot: dict[str, Any]) -> dict[str, str | None]:
+ENVIRONMENTS = ("dev", "staging", "production")
+ENV_LABELS = {"dev": "the dev environment", "staging": "staging", "production": "production"}
+
+
+def release_environments(final_env: str) -> tuple[str, ...]:
+    """Environments the automated release passes through, ending at ``final_env``."""
+    return ENVIRONMENTS[: ENVIRONMENTS.index(final_env) + 1] if final_env in ENVIRONMENTS else ENVIRONMENTS
+
+
+def _deployment_states(snapshot: dict[str, Any], final_env: str = "production") -> dict[str, str | None]:
+    """Latest deployment state per environment, ignoring environments beyond the release target."""
     by_env = {d.get("environment"): d for d in snapshot.get("deployments") or []}
-    return {env: (by_env.get(env) or {}).get("state") for env in ("dev", "staging", "production")}
+    return {env: (by_env.get(env) or {}).get("state") for env in release_environments(final_env)}
 
 
-def is_live_in_production(snapshot: dict[str, Any]) -> bool:
-    return _deployment_states(snapshot)["production"] == "success"
+def is_released(snapshot: dict[str, Any], final_env: str = "production") -> bool:
+    return _deployment_states(snapshot, final_env).get(final_env) == "success"
 
 
-def employee_status(status: str, snapshot: dict[str, Any]) -> str:
+def employee_status(status: str, snapshot: dict[str, Any], final_env: str = "production") -> str:
     if status == "submit_failed":
         return "submitted"
     if status == "awaiting_info":
         return "more_information_required"
     if status == "complete" or snapshot.get("completed"):
-        # Generated and merged is not delivered: only a successful production deployment
-        # recorded on GitHub completes the request for the employee.
-        return "completed" if is_live_in_production(snapshot) else "in_progress"
+        # Generated and merged is not delivered: only a successful deployment to the release
+        # target environment, recorded on GitHub, completes the request for the employee.
+        return "completed" if is_released(snapshot, final_env) else "in_progress"
     if status == "closed":
         return "rejected"
     if status == "running":
@@ -63,13 +73,15 @@ PIPELINE = (
 )
 
 
-def application_url(snapshot: dict[str, Any], fallback: str = "", status: str = "") -> str | None:
-    """Best known URL of the deployed application (production, then staging, then dev).
+def application_url(
+    snapshot: dict[str, Any], fallback: str = "", status: str = "", final_env: str = "production"
+) -> str | None:
+    """Best known URL of the deployed application, preferring the furthest release environment.
 
     Falls back to the configured URL once the request is complete and GitHub carries no URL.
     """
     by_env = {d.get("environment"): d for d in snapshot.get("deployments") or []}
-    for env in ("production", "staging", "dev"):
+    for env in reversed(release_environments(final_env)):
         d = by_env.get(env)
         if d and d.get("state") == "success" and d.get("url"):
             return str(d["url"])
@@ -78,28 +90,30 @@ def application_url(snapshot: dict[str, Any], fallback: str = "", status: str = 
     return None
 
 
-def _deployment_step(status: str, snapshot: dict[str, Any], ready: bool) -> dict[str, str]:
+def _deployment_step(snapshot: dict[str, Any], ready: bool, final_env: str) -> dict[str, str]:
     step = {"id": "deployment", "label": "Deployment"}
-    url = application_url(snapshot)
+    url = application_url(snapshot, final_env=final_env)
     if url:
         step["url"] = url
-    return {**step, **_deployment_state(snapshot, ready)}
+    return {**step, **_deployment_state(snapshot, ready, final_env)}
 
 
-def _deployment_state(snapshot: dict[str, Any], ready: bool) -> dict[str, str]:
-    state_of = _deployment_states(snapshot)
-    failed = [env for env, v in state_of.items() if v in {"failure", "error"}]
-    if state_of["production"] == "success":
-        return {"state": "completed", "detail": "Live in production"}
+def _deployment_state(snapshot: dict[str, Any], ready: bool, final_env: str) -> dict[str, str]:
+    envs = release_environments(final_env)
+    state_of = _deployment_states(snapshot, final_env)
+    if state_of[final_env] == "success":
+        return {"state": "completed", "detail": f"Live in {ENV_LABELS[final_env]}"}
+    failed = [env for env in envs if state_of[env] in {"failure", "error"}]
+    live = next((env for env in reversed(envs) if state_of[env] == "success"), None)
     if failed:
-        live = next((env for env in ("staging", "dev") if state_of[env] == "success"), None)
         problem = f"the {failed[0]} deployment needs attention; the IT team is looking into it"
-        where = {"staging": "Running in staging", "dev": "Running in the dev environment"}.get(live or "")
-        return {"state": "delayed", "detail": f"{where}; {problem}" if where else problem[0].upper() + problem[1:]}
-    if state_of["staging"] == "success":
-        return {"state": "current", "detail": "Running in staging; waiting for production approval"}
-    if state_of["dev"] == "success":
-        return {"state": "current", "detail": "Running in the dev environment; moving to staging"}
+        if live:
+            return {"state": "delayed", "detail": f"Running in {ENV_LABELS[live]}; {problem}"}
+        return {"state": "delayed", "detail": problem[0].upper() + problem[1:]}
+    if live:
+        nxt = envs[envs.index(live) + 1]
+        waiting = "waiting for production approval" if nxt == "production" else f"moving to {ENV_LABELS[nxt]}"
+        return {"state": "current", "detail": f"Running in {ENV_LABELS[live]}; {waiting}"}
     if any(state_of.values()):
         return {"state": "current", "detail": "Deployment in progress"}
     if ready:
@@ -107,7 +121,7 @@ def _deployment_state(snapshot: dict[str, Any], ready: bool) -> dict[str, str]:
     return {"state": "pending", "detail": "Not started"}
 
 
-def pipeline_progress(status: str, snapshot: dict[str, Any]) -> list[dict[str, str]]:
+def pipeline_progress(status: str, snapshot: dict[str, Any], final_env: str = "production") -> list[dict[str, str]]:
     """Per-artifact progress built from the real stage pull requests."""
     stages = {s.get("agent"): s for s in snapshot.get("stages") or []}
     done_all = status == "completed"
@@ -136,13 +150,15 @@ def pipeline_progress(status: str, snapshot: dict[str, Any]) -> list[dict[str, s
             state, detail = "pending", "Not started"
         steps.append({"id": step_id, "label": label, "state": state, "detail": detail})
     ready = not focus_used and status not in {"rejected"}
-    steps.append(_deployment_step(status, snapshot, ready))
+    steps.append(_deployment_step(snapshot, ready, final_env))
     return steps
 
 
-def employee_progress(status: str, snapshot: dict[str, Any] | None = None) -> list[dict[str, str]]:
+def employee_progress(
+    status: str, snapshot: dict[str, Any] | None = None, final_env: str = "production"
+) -> list[dict[str, str]]:
     if snapshot is not None and snapshot.get("stages") is not None:
-        return pipeline_progress(status, snapshot)
+        return pipeline_progress(status, snapshot, final_env)
     if status == "submitted":
         current = 1
     elif status in {"under_review", "more_information_required"}:
@@ -170,16 +186,21 @@ def employee_progress(status: str, snapshot: dict[str, Any] | None = None) -> li
     return progress
 
 
-def default_employee_update(status: str, snapshot: dict[str, Any] | None = None) -> str:
+def default_employee_update(status: str, snapshot: dict[str, Any] | None = None, final_env: str = "production") -> str:
     snapshot = snapshot or {}
+    if status == "completed" and is_released(snapshot, final_env):
+        return f"Your request has been completed. Your application is live in {ENV_LABELS[final_env]}."
     if status == "in_progress" and snapshot.get("completed"):
-        states = _deployment_states(snapshot)
+        envs = release_environments(final_env)
+        states = _deployment_states(snapshot, final_env)
         if any(v in {"failure", "error"} for v in states.values()):
             return "Development is finished, but a deployment needs attention. The IT team is looking into it."
-        if states["staging"] == "success":
-            return "Your solution is running in staging and is waiting for production approval."
-        if states["dev"] == "success":
-            return "Your solution is running in the dev environment and is moving towards production."
+        live = next((env for env in reversed(envs) if states[env] == "success"), None)
+        if live:
+            nxt = envs[envs.index(live) + 1]
+            if nxt == "production":
+                return f"Your solution is running in {ENV_LABELS[live]} and is waiting for production approval."
+            return f"Your solution is running in {ENV_LABELS[live]} and is moving to {ENV_LABELS[nxt]}."
         return "Development is finished. Your request is waiting to be deployed."
     return {
         "submitted": "We received your request. The IT team will review it next.",

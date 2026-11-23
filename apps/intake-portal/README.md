@@ -141,6 +141,11 @@ Optional: set `APPLICATION_URL` (an http(s) URL, e.g. the DEV site) to show requ
 their request is complete and GitHub deployments carry no URL. Deployments that publish an `environment_url` take
 precedence.
 
+`RELEASE_TARGET_ENVIRONMENT` (`dev`, `staging` or `production`; default `dev`) is the last environment of the
+automated release. A request shows as completed once it is deployed there, and the Deployment step links to the
+running application. Later environments are ignored, matching the pipeline: after CI passes, the orchestrator
+deploys to DEV, while *Deploy — STAGING* and *Deploy — PRODUCTION* run only when started manually.
+
 If you change the port, update both Uvicorn's `--port` and `PUBLIC_BASE_URL`, then open the exact URL
 specified by `PUBLIC_BASE_URL`. In development, check `/api/docs` for `GET /api/employee/requests/{request_id}`
 to confirm the running backend supports tracking. `/healthz` alone does not distinguish an older build.

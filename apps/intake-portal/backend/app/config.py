@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     # Link shown to requesters once their request is complete when GitHub deployments carry no URL
     # (for example the DEV site, https://<app>.azurewebsites.net). Must be an http(s) URL.
     application_url: str = ""
+    # Last environment of the automated release. A request is "completed" for the employee once it
+    # is deployed here; later environments are ignored. Matches the release pipeline, which stops at DEV.
+    release_target_environment: Literal["dev", "staging", "production"] = "dev"
     log_level: str = "INFO"
     data_dir: Path = Path("./var")
     database_url: str = "sqlite:///./var/portal.db"
