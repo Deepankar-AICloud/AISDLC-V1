@@ -7,6 +7,7 @@ not mean the request was not started.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from typing import Any
@@ -90,6 +91,8 @@ def latest_human_update(comments: list[dict[str, Any]]) -> dict[str, str] | None
 
 
 DEPLOY_ENVIRONMENTS = ("dev", "staging", "production")
+APP_MANIFEST = "aisdlc-app.yml"
+APP_ENV_PREFIX = "dev-"
 
 
 def fetch_deployments(svc: ServiceGitHubClient, stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -99,6 +102,9 @@ def fetch_deployments(svc: ServiceGitHubClient, stages: list[dict[str, Any]]) ->
     if not last or last["state"] != "merged" or not last.get("merged_at"):
         return []
     since = str(last["merged_at"])
+    apps = _app_deployments(svc, last, since)
+    if apps is not None:
+        return apps
     found: list[dict[str, Any]] = []
     for env in DEPLOY_ENVIRONMENTS:
         try:
@@ -113,6 +119,67 @@ def fetch_deployments(svc: ServiceGitHubClient, stages: list[dict[str, Any]]) ->
         found.append(
             {
                 "environment": env,
+                "state": str(latest.get("state") or "queued"),
+                "url": deployment_url(statuses),
+                "created_at": deployment.get("created_at"),
+            }
+        )
+    return found
+
+
+def _payload_path(deployment: dict[str, Any]) -> str:
+    payload = deployment.get("payload")
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload or "{}")
+        except ValueError:
+            return ""
+    return str((payload or {}).get("path") or "") if isinstance(payload, dict) else ""
+
+
+def _app_deployments(
+    svc: ServiceGitHubClient, code_stage: dict[str, Any], since: str
+) -> list[dict[str, Any]] | None:
+    """Deployments of the standalone app(s) a request built, or None when it changed SmartServe.
+
+    Deploy — DEV publishes each app (a folder with an aisdlc-app.yml manifest) to its own site and
+    records it as environment ``dev-<app>`` with the app folder in the payload. A request belongs
+    to an app when its code PR adds a manifest or changes files in a previously deployed app folder.
+    """
+    pr = code_stage.get("pr_number")
+    if not pr:
+        return None
+    try:
+        files = [str(f.get("filename") or "") for f in svc.list_pull_files(int(pr))]
+        recent = [d for d in svc.recent_deployments()
+                  if str(d.get("environment") or "").startswith(APP_ENV_PREFIX)]
+    except GitHubError as exc:
+        log.info("app deployment lookup skipped: %s", exc)
+        return None
+    app_dirs = {f.rsplit("/", 1)[0] for f in files if f.rsplit("/", 1)[-1] == APP_MANIFEST}
+    for d in recent:
+        path = _payload_path(d)
+        if path and any(f.startswith(path + "/") for f in files):
+            app_dirs.add(path)
+    if not app_dirs:
+        return None
+    found: list[dict[str, Any]] = []
+    for path in sorted(app_dirs):
+        deployment = next(
+            (d for d in recent if _payload_path(d) == path and str(d.get("created_at") or "") >= since), None
+        )
+        if deployment is None:
+            continue
+        try:
+            statuses = svc.deployment_statuses(int(deployment["id"]))
+        except GitHubError as exc:
+            log.info("deployment status lookup for %s skipped: %s", path, exc)
+            continue
+        latest = statuses[0] if statuses else {}
+        found.append(
+            {
+                "environment": "dev",
+                "app": str(deployment["environment"])[len(APP_ENV_PREFIX) :],
                 "state": str(latest.get("state") or "queued"),
                 "url": deployment_url(statuses),
                 "created_at": deployment.get("created_at"),

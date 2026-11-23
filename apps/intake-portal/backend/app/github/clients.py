@@ -268,6 +268,9 @@ class ServiceGitHubClient(_GuardedClient):
     def repo_deployments(self, environment: str) -> list[dict[str, Any]]:
         return self._paginate(f"{self.base}/deployments", {"environment": environment}, 30)
 
+    def recent_deployments(self) -> list[dict[str, Any]]:
+        return self._paginate(f"{self.base}/deployments", limit=100)
+
     def deployment_statuses(self, deployment_id: int) -> list[dict[str, Any]]:
         return self._paginate(f"{self.base}/deployments/{deployment_id}/statuses", limit=10)
 

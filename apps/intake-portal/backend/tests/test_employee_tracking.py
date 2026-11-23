@@ -300,6 +300,55 @@ def test_deployment_url_is_taken_from_any_status():
     ]
 
 
+def test_standalone_app_request_links_to_its_own_deployment():
+    from app.status.tracker import fetch_deployments
+
+    smartserve = {"id": 1, "environment": "dev", "created_at": "2026-11-23T05:00:00Z"}
+    calc = {
+        "id": 2,
+        "environment": "dev-calculator",
+        "payload": {"app": "calculator", "path": "src/apps/calculator"},
+        "created_at": "2026-11-23T05:01:00Z",
+    }
+    old_calc = {**calc, "id": 3, "created_at": "2026-11-20T00:00:00Z"}
+
+    class Svc:
+        def __init__(self, files, deployments):
+            self.files, self.deployments = files, deployments
+
+        def list_pull_files(self, number):
+            return [{"filename": f} for f in self.files]
+
+        def recent_deployments(self):
+            return self.deployments
+
+        def repo_deployments(self, env):
+            return [smartserve] if env == "dev" else []
+
+        def deployment_statuses(self, deployment_id):
+            url = "https://calc.example" if deployment_id == 2 else "https://smartserve.example"
+            return [{"state": "success", "description": f"DEV: {url}"}]
+
+    stages = [{"agent": "code", "state": "merged", "merged_at": "2026-11-23T04:00:00Z", "pr_number": 7}]
+    expected = [
+        {
+            "environment": "dev",
+            "app": "calculator",
+            "state": "success",
+            "url": "https://calc.example",
+            "created_at": "2026-11-23T05:01:00Z",
+        }
+    ]
+    new_app = ["src/apps/calculator/aisdlc-app.yml", "src/apps/calculator/src/main.js"]
+    assert fetch_deployments(Svc(new_app, [smartserve, calc]), stages) == expected
+    # A new app is not reported as deployed via SmartServe before its own deployment exists.
+    assert fetch_deployments(Svc(new_app, [smartserve]), stages) == []
+    # A change to an existing app is recognised from its earlier deployment's folder.
+    assert fetch_deployments(Svc(["src/apps/calculator/src/main.js"], [calc, old_calc]), stages) == expected
+    smartserve_only = fetch_deployments(Svc(["src/frontend/src/App.tsx"], [smartserve, calc]), stages)
+    assert [d["url"] for d in smartserve_only] == ["https://smartserve.example"]
+
+
 def test_application_url_falls_back_to_configured_url_when_complete():
     from app.status.employee import application_url
 
