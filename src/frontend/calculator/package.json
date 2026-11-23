@@ -1,0 +1,22 @@
+{
+  "name": "smartserve-calculator",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Static, client-only calculator application (no server-side state).",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:release-gate": "node scripts/report-release-pass-rate.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@vitejs/plugin-basic-ssl": "^1.2.0",
+    "jsdom": "^25.0.1",
+    "vite": "^5.4.8",
+    "vitest": "^2.1.2"
+  }
+}
