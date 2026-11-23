@@ -2,12 +2,12 @@ name: Deploy — STAGING
 
 # Promotes to the STAGING deployment slot, runs test + DAST gates. Does NOT
 # promote to production.
+#
+# Manual only: the automated release pipeline stops at DEV. Staging has no Azure
+# environment configured yet, so run this deliberately once it is provisioned.
 
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: ["Deploy — DEV"]
-    types: [completed]
 
 permissions:
   contents: read
