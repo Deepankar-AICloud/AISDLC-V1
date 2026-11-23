@@ -309,7 +309,7 @@ jobs:
           All AI-generated stages (BRD → PRD → Epics → Architecture → NFR → Tasks → Code) are approved and merged. State: \`${{ steps.outcome.outputs.stage }}\`.
 
           Verification and release continue in the deterministic CI/CD pipeline on \`main\`:
-          **CI** → **Security** → **Deploy — DEV** → **Deploy — STAGING** (DAST) → **Deploy — PRODUCTION** (mandatory approval).
+          **CI** → **Security** → **Deploy — DEV**. The automated release stops at DEV; staging and production are promoted manually.
 
           No further action is needed on this issue for the orchestrator. Run \`${{ steps.outcome.outputs.run_id }}\`.
           EOF
