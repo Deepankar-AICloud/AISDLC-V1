@@ -58,6 +58,10 @@ def resolve(
         )
 
     if mode == "AUTO":
+        if human_selected:
+            # Optional pin from `/model select <model>`; otherwise the router decides.
+            src = "human_override" if human_selected != rec_model else "automatic"
+            return _decide(human_selected, src), True
         return _decide(rec_model, "automatic"), True
 
     if mode == "MANUAL":

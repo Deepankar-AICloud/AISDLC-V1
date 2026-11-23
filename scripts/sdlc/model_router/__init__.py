@@ -140,6 +140,17 @@ def select_model(
     tier = tiers.get(chosen_tier, {})
     preferred = tier.get("preferred", {})
     fallback = tier.get("fallback", {})
+    fusion = cfg.get("fusion") or {}
+    if fusion.get("enabled") and fusion.get("model"):
+        # Copilot Fusion routes and orchestrates models itself; the tier model is the fallback.
+        return ModelChoice(
+            provider=preferred.get("provider", "copilot"),
+            model=str(fusion["model"]),
+            tier=chosen_tier,
+            selection_reason=f"Copilot Fusion ({reason})",
+            fallback_provider=preferred.get("provider"),
+            fallback_model=preferred.get("model"),
+        )
     return ModelChoice(
         provider=preferred.get("provider", "copilot"),
         model=preferred.get("model", "auto"),
@@ -209,6 +220,11 @@ def recommend(
         f"complexity={capability.get('complexity', 'none')}); "
         f"optimizing quality(w={qw}) vs cost(w={cw})."
     )
+    if choice.selection_reason.startswith("Copilot Fusion"):
+        reason = (
+            f"Copilot Fusion routes and orchestrates models for '{artifact}' "
+            f"(capability tier {choice.tier}; tier fallback {choice.fallback_model})."
+        )
     if hist:
         reason += (f" Historical {artifact} on {choice.model}: "
                    f"avg QC {hist.get('avg_qc')}, retry rate {hist.get('retry_rate')} "

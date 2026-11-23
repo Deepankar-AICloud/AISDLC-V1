@@ -1,7 +1,9 @@
 name: Deploy — DEV
 
-# Deploys SmartServe to the DEV App Service after an approved merge to main.
-# Uses OIDC federated auth (no long-lived secrets) + Managed Identity.
+# Deploys to DEV after an approved merge to main:
+#   - SmartServe (src/backend, src/frontend, infra) to its App Services, when it changed;
+#   - each standalone app (folder with an aisdlc-app.yml manifest) to its own Azure Static Web App.
+# A manual run deploys everything. Uses OIDC federated auth (no long-lived secrets).
 
 on:
   push:
@@ -19,7 +21,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.plan.outputs.apps }}
+      smartserve: ${{ steps.plan.outputs.smartserve }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select what to deploy
+        id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          ARGS=()
+          if [[ "$GITHUB_EVENT_NAME" == "push" && -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] \
+             && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            git diff --name-only "$BEFORE" "$GITHUB_SHA" > /tmp/changed.txt
+            ARGS=(--changed-file /tmp/changed.txt)
+          fi
+          python3 -m scripts.sdlc.apps plan "${ARGS[@]}" | tee -a "$GITHUB_OUTPUT"
+
   deploy:
+    needs: plan
+    if: needs.plan.outputs.smartserve == 'true'
     runs-on: ubuntu-latest
     environment: dev
     steps:
@@ -118,3 +144,114 @@ jobs:
             -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             -f description="SmartServe DEV: $WEB" > /dev/null
           echo "Recorded $WEB on deployment $DEPLOYMENT_ID"
+
+  apps:
+    name: App ${{ matrix.app.name }}
+    needs: plan
+    if: needs.plan.outputs.apps != '[]' && needs.plan.outputs.apps != ''
+    runs-on: ubuntu-latest
+    # Environment secrets + OIDC only; the app's own GitHub deployment (dev-<app>) is recorded below
+    # so it is never mistaken for a SmartServe deployment.
+    environment:
+      name: dev
+      deployment: false
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.plan.outputs.apps) }}
+    env:
+      APP_NAME: ${{ matrix.app.name }}
+      APP_DIR: ${{ matrix.app.path }}
+      APP_OUTPUT: ${{ matrix.app.path }}/${{ matrix.app.output }}
+      SWA_NAME: swa-${{ matrix.app.name }}-dev
+      SWA_LOCATION: eastus2
+      RESOURCE_GROUP: ${{ secrets.AZURE_RESOURCE_GROUP_DEV }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install, build and test
+        working-directory: ${{ matrix.app.path }}
+        env:
+          INSTALL: ${{ matrix.app.install }}
+          BUILD: ${{ matrix.app.build }}
+          TEST: ${{ matrix.app.test }}
+        run: |
+          bash -c "$INSTALL"
+          bash -c "$BUILD"
+          bash -c "$TEST"
+          test -f "$GITHUB_WORKSPACE/$APP_OUTPUT/index.html" \
+            || { echo "::error::$APP_OUTPUT/index.html not found after build."; exit 1; }
+
+      - name: Default security headers
+        run: |
+          # Apps may ship their own staticwebapp.config.json; otherwise apply safe defaults.
+          [[ -f "$APP_OUTPUT/staticwebapp.config.json" ]] && exit 0
+          cat > "$APP_OUTPUT/staticwebapp.config.json" <<'JSON'
+          {
+            "navigationFallback": { "rewrite": "/index.html", "exclude": ["/assets/*"] },
+            "globalHeaders": {
+              "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+              "X-Content-Type-Options": "nosniff",
+              "Referrer-Policy": "strict-origin-when-cross-origin",
+              "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
+            }
+          }
+          JSON
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Provision Static Web App
+        id: swa
+        run: |
+          if ! az staticwebapp show -n "$SWA_NAME" -g "$RESOURCE_GROUP" -o none 2>/dev/null; then
+            az staticwebapp create -n "$SWA_NAME" -g "$RESOURCE_GROUP" -l "$SWA_LOCATION" \
+              --sku Free --tags aisdlc-app="$APP_NAME" environment=dev -o none
+          fi
+          HOST="$(az staticwebapp show -n "$SWA_NAME" -g "$RESOURCE_GROUP" --query defaultHostname -o tsv)"
+          TOKEN="$(az staticwebapp secrets list -n "$SWA_NAME" -g "$RESOURCE_GROUP" --query properties.apiKey -o tsv)"
+          echo "::add-mask::$TOKEN"
+          echo "url=https://$HOST" >> "$GITHUB_OUTPUT"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Static Web App
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ steps.swa.outputs.token }}
+          action: upload
+          app_location: ${{ matrix.app.path }}/${{ matrix.app.output }}
+          skip_app_build: true
+          skip_api_build: true
+
+      - name: Smoke test
+        env:
+          URL: ${{ steps.swa.outputs.url }}
+        run: |
+          curl --fail -s -o /dev/null --retry 10 --retry-delay 15 --retry-all-errors "$URL/" \
+            || { echo "$APP_NAME DEV not reachable at $URL — not recording a deployment."; exit 1; }
+          echo "$APP_NAME DEV deployed: $URL"
+
+      - name: Record the app deployment on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ steps.swa.outputs.url }}
+        run: |
+          # Environment dev-<app> lets the intake portal link each request to its own application.
+          DEPLOYMENT_ID="$(jq -n --arg ref "$GITHUB_SHA" --arg env "dev-$APP_NAME" \
+            --arg app "$APP_NAME" --arg path "$APP_DIR" \
+            '{ref:$ref, environment:$env, auto_merge:false, required_contexts:[],
+              description:($app+" DEV"), payload:{app:$app, path:$path}}' \
+            | gh api --method POST "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
+            -f state=success -f environment_url="$URL" \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -f description="$APP_NAME DEV: $URL" > /dev/null
+          echo "Recorded $URL on deployment $DEPLOYMENT_ID (dev-$APP_NAME)"

@@ -1,0 +1,8 @@
+# Standalone app manifest: CI builds and tests this app, and Deploy — DEV publishes it to its own
+# Azure Static Web App. See scripts/sdlc/apps.py for the format.
+name: calculator
+kind: static
+install: npm ci
+build: npm run build
+test: npm test
+output: dist

@@ -94,20 +94,26 @@ jobs:
     steps:
       - name: Parse & validate model command (allowlist)
         id: cmd
+        env:
+          # The comment is untrusted data: read it from the environment, never interpolate it.
+          BODY: ${{ github.event.comment.body }}
         run: |
-          BODY="${{ github.event.comment.body }}"
-          SUB="$(echo "$BODY" | sed -E 's#^/model[[:space:]]+([a-zA-Z-]+).*#\1#')"
+          SUB="$(printf '%s' "$BODY" | head -n1 | sed -E 's#^/model[[:space:]]+([a-zA-Z-]+).*#\1#')"
           case "$SUB" in
             approve|select|compare|status) echo "valid=true"  >> "$GITHUB_OUTPUT" ;;
             *)                              echo "valid=false" >> "$GITHUB_OUTPUT" ;;
           esac
           echo "name=$SUB" >> "$GITHUB_OUTPUT"
           # For `select`, capture "<model> <reason...>" as DATA (not instructions).
-          ARGS="$(echo "$BODY" | sed -E 's#^/model[[:space:]]+[a-zA-Z-]+[[:space:]]*##')"
-          MODEL="$(echo "$ARGS" | awk '{print $1}')"
-          REASON="$(echo "$ARGS" | cut -s -d' ' -f2-)"
-          echo "model=$MODEL"   >> "$GITHUB_OUTPUT"
-          echo "reason=$REASON" >> "$GITHUB_OUTPUT"
+          ARGS="$(printf '%s' "$BODY" | head -n1 | sed -E 's#^/model[[:space:]]+[a-zA-Z-]+[[:space:]]*##')"
+          MODEL="$(printf '%s' "$ARGS" | awk '{print $1}' | tr -cd 'A-Za-z0-9._-' | cut -c1-64)"
+          REASON="$(printf '%s' "$ARGS" | cut -s -d' ' -f2- | tr -d '\r' | cut -c1-300)"
+          echo "model=$MODEL" >> "$GITHUB_OUTPUT"
+          {
+            echo "reason<<REASON_EOF"
+            printf '%s\n' "$REASON"
+            echo "REASON_EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Reject unknown model command
         if: steps.cmd.outputs.valid == 'false'
@@ -154,6 +160,8 @@ jobs:
         id: decision
         if: steps.cmd.outputs.valid == 'true'
         env:
+          CMD_MODEL: ${{ steps.cmd.outputs.model }}
+          CMD_REASON: ${{ steps.cmd.outputs.reason }}
           GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           NUM="${{ github.event.issue.number || github.event.pull_request.number }}"
@@ -175,17 +183,22 @@ jobs:
             OUT=$(python -m scripts.sdlc.model_confirm --issue "$NUM") || true
           else
             OUT=$(python -m scripts.sdlc.model_confirm --issue "$NUM" \
-              --model "${{ steps.cmd.outputs.model }}" \
-              --reason "${{ steps.cmd.outputs.reason }}") || true
+              --model "$CMD_MODEL" --reason "$CMD_REASON") || true
           fi
           CONFIRMED=$(printf '%s' "$OUT" | python -c 'import json,sys; print(str(bool(json.load(sys.stdin).get("ok"))).lower())' 2>/dev/null || echo false)
           if [ "$CONFIRMED" != "true" ]; then
             echo "$OUT"
-            gh issue comment "$NUM" --body $'❌ Model decision not applied:\n```json\n'"$OUT"$'\n```\nThe stage is not waiting for model confirmation. Wait for a new recommendation comment, then reply `/model approve`.'
+            gh issue comment "$NUM" --body $'❌ Model decision not applied:\n```json\n'"$OUT"$'\n```\nModel choice is optional. Use `/model select <model> [reason]` to pin a model for the remaining stages, or `/model select auto` to go back to Copilot Fusion.'
             exit 1
           fi
           echo "confirmed=true" >> "$GITHUB_OUTPUT"
-          gh issue comment "$NUM" --body $'✅ Model decision recorded:\n```json\n'"$OUT"$'\n```\nResuming the stage…'
+          RESUME=$(printf '%s' "$OUT" | python -c 'import json,sys; print(str(bool(json.load(sys.stdin).get("resume"))).lower())')
+          echo "resume=$RESUME" >> "$GITHUB_OUTPUT"
+          if [ "$RESUME" = "true" ]; then
+            gh issue comment "$NUM" --body $'✅ Model decision recorded:\n```json\n'"$OUT"$'\n```\nResuming the stage…'
+          else
+            gh issue comment "$NUM" --body $'✅ Model preference saved for the remaining stages:\n```json\n'"$OUT"$'\n```\nIt applies from the next stage that starts.'
+          fi
 
       - name: Save confirmed model state
         if: steps.decision.outputs.confirmed == 'true'
@@ -200,7 +213,7 @@ jobs:
           retention-days: 30
 
       - name: Resume orchestrator with confirmed state
-        if: steps.decision.outputs.confirmed == 'true'
+        if: steps.decision.outputs.resume == 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
