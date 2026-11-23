@@ -258,6 +258,12 @@ export function EmployeeRequestDetailPage() {
                               ? "Not approved"
                               : "Pending"}
                   </small>
+                  {step.url && /^https?:\/\//.test(step.url) && (
+                    <a className="employee-progress-link" href={step.url} target="_blank" rel="noopener noreferrer">
+                      Open application <span aria-hidden="true">↗</span>
+                      <span className="employee-progress-url">{step.url.replace(/^https?:\/\//, "")}</span>
+                    </a>
+                  )}
                 </span>
                 <span className="sr-only">
                   {step.state === "completed"

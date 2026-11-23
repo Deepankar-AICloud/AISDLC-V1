@@ -79,21 +79,32 @@ def application_url(snapshot: dict[str, Any], fallback: str = "", status: str = 
 
 
 def _deployment_step(status: str, snapshot: dict[str, Any], ready: bool) -> dict[str, str]:
-    state_of = _deployment_states(snapshot)
     step = {"id": "deployment", "label": "Deployment"}
+    url = application_url(snapshot)
+    if url:
+        step["url"] = url
+    return {**step, **_deployment_state(snapshot, ready)}
+
+
+def _deployment_state(snapshot: dict[str, Any], ready: bool) -> dict[str, str]:
+    state_of = _deployment_states(snapshot)
+    failed = [env for env, v in state_of.items() if v in {"failure", "error"}]
     if state_of["production"] == "success":
-        return {**step, "state": "completed", "detail": "Live in production"}
-    if any(v in {"failure", "error"} for v in state_of.values()):
-        return {**step, "state": "delayed", "detail": "A deployment needs attention; the IT team is looking into it"}
+        return {"state": "completed", "detail": "Live in production"}
+    if failed:
+        live = next((env for env in ("staging", "dev") if state_of[env] == "success"), None)
+        problem = f"the {failed[0]} deployment needs attention; the IT team is looking into it"
+        where = {"staging": "Running in staging", "dev": "Running in the dev environment"}.get(live or "")
+        return {"state": "delayed", "detail": f"{where}; {problem}" if where else problem[0].upper() + problem[1:]}
     if state_of["staging"] == "success":
-        return {**step, "state": "current", "detail": "Running in staging; waiting for production approval"}
+        return {"state": "current", "detail": "Running in staging; waiting for production approval"}
     if state_of["dev"] == "success":
-        return {**step, "state": "current", "detail": "Running in the dev environment; moving to staging"}
+        return {"state": "current", "detail": "Running in the dev environment; moving to staging"}
     if any(state_of.values()):
-        return {**step, "state": "current", "detail": "Deployment in progress"}
+        return {"state": "current", "detail": "Deployment in progress"}
     if ready:
-        return {**step, "state": "current", "detail": "Waiting to be deployed"}
-    return {**step, "state": "pending", "detail": "Not started"}
+        return {"state": "current", "detail": "Waiting to be deployed"}
+    return {"state": "pending", "detail": "Not started"}
 
 
 def pipeline_progress(status: str, snapshot: dict[str, Any]) -> list[dict[str, str]]:

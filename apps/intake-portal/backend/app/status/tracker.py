@@ -114,11 +114,30 @@ def fetch_deployments(svc: ServiceGitHubClient, stages: list[dict[str, Any]]) ->
             {
                 "environment": env,
                 "state": str(latest.get("state") or "queued"),
-                "url": str(latest.get("environment_url") or ""),
+                "url": deployment_url(statuses),
                 "created_at": deployment.get("created_at"),
             }
         )
     return found
+
+
+_URL_IN_TEXT = re.compile(r"https://[^\s<>\"')]+")
+
+
+def deployment_url(statuses: list[dict[str, Any]]) -> str:
+    """Environment URL from the newest status that has one.
+
+    GitHub drops ``environment_url`` on statuses posted with the Actions token, so the deploy
+    workflow also writes the URL into the status description; use that as a fallback.
+    """
+    for s in statuses:
+        if s.get("environment_url"):
+            return str(s["environment_url"])
+    for s in statuses:
+        match = _URL_IN_TEXT.search(str(s.get("description") or ""))
+        if match:
+            return match.group(0)
+    return ""
 
 
 def build_snapshot(svc: ServiceGitHubClient, issue_number: int) -> dict[str, Any]:

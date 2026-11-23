@@ -147,6 +147,7 @@ export type EmployeeRequest = {
     id: string;
     label: string;
     detail?: string;
+    url?: string;
     state: "completed" | "current" | "pending" | "delayed" | "rejected";
   }[];
   action_required: { required: boolean; questions: string[] };

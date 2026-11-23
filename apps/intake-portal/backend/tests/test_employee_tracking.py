@@ -231,6 +231,47 @@ def test_generated_but_undeployed_request_is_not_reported_as_completed():
     assert employee_progress("completed", live)[-1]["detail"] == "Live in production"
 
 
+def test_deployment_step_shows_dev_url_even_when_staging_fails():
+    snap = {
+        "completed": True,
+        "stages": _all_merged(),
+        "deployments": [
+            {"environment": "dev", "state": "success", "url": "https://dev.example"},
+            {"environment": "staging", "state": "failure", "url": ""},
+        ],
+    }
+    step = employee_progress(employee_status("complete", snap), snap)[-1]
+    assert step["state"] == "delayed"
+    assert step["url"] == "https://dev.example"
+    assert step["detail"].startswith("Running in the dev environment; the staging deployment needs attention")
+    assert "url" not in employee_progress("in_progress", {"stages": _all_merged()})[-1]
+
+
+def test_deployment_url_is_taken_from_any_status():
+    from app.status.tracker import deployment_url, fetch_deployments
+
+    assert deployment_url([{"environment_url": ""}, {"environment_url": "https://a.example"}]) == "https://a.example"
+    assert deployment_url([{"environment_url": "", "description": "SmartServe DEV: https://b.example"}]) == (
+        "https://b.example"
+    )
+    assert deployment_url([{"description": "no link here"}]) == ""
+
+    class Svc:
+        def repo_deployments(self, env):
+            return [{"id": 1, "created_at": "2026-11-23T05:00:00Z"}] if env == "dev" else []
+
+        def deployment_statuses(self, deployment_id):
+            return [
+                {"state": "success", "environment_url": ""},
+                {"state": "success", "environment_url": "https://dev.example"},
+            ]
+
+    stages = [{"agent": "code", "state": "merged", "merged_at": "2026-11-23T04:00:00Z"}]
+    assert fetch_deployments(Svc(), stages) == [
+        {"environment": "dev", "state": "success", "url": "https://dev.example", "created_at": "2026-11-23T05:00:00Z"}
+    ]
+
+
 def test_application_url_falls_back_to_configured_url_when_complete():
     from app.status.employee import application_url
 
