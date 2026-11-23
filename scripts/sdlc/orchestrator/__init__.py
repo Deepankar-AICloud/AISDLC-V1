@@ -478,12 +478,11 @@ class Orchestrator:
             if any(p.startswith("src/backend/") for p in changed):
                 commands += [("dotnet build", ["dotnet", "build", str(sln)], REPO_ROOT),
                              ("dotnet test", ["dotnet", "test", str(sln), "--no-build"], REPO_ROOT)]
-        frontend = REPO_ROOT / "src" / "frontend"
-        if (frontend / "package.json").exists() and any(
-                p.startswith("src/frontend/") for p in changed):
-            commands += [("npm install", ["npm", "install", "--no-audit", "--no-fund"], frontend),
-                         ("npm run build", ["npm", "run", "build"], frontend),
-                         ("vitest", ["npx", "vitest", "run", "--passWithNoTests"], frontend)]
+        frontend_root = REPO_ROOT / "src" / "frontend"
+        for project in self._frontend_projects(changed, frontend_root):
+            commands += [("npm install", ["npm", "install", "--no-audit", "--no-fund"], project),
+                         ("npm run build", ["npm", "run", "build"], project),
+                         ("vitest", ["npx", "vitest", "run", "--passWithNoTests"], project)]
         issues: list[str] = []
         log: list[str] = []
         for name, cmd, cwd in commands:
@@ -501,6 +500,25 @@ class Orchestrator:
                 tail = (proc.stdout + proc.stderr)[-3000:]
                 issues.append(f"{name} failed (exit {proc.returncode}):\n{tail}")
         return issues, "\n".join(log) or "- no build or test commands applied"
+
+    @staticmethod
+    def _frontend_projects(changed: list[str], frontend_root: Path) -> list[Path]:
+        """npm projects under src/frontend that own a changed file (nearest package.json).
+
+        A nested app such as src/frontend/calculator is built and tested in its own directory with
+        its own dependencies and test config, not by the SmartServe project above it.
+        """
+        projects: set[Path] = set()
+        for rel in changed:
+            if not rel.startswith("src/frontend/"):
+                continue
+            directory = (REPO_ROOT / rel).parent
+            while frontend_root in directory.parents or directory == frontend_root:
+                if (directory / "package.json").exists():
+                    projects.add(directory)
+                    break
+                directory = directory.parent
+        return sorted(projects)
 
     def _upstream_context(self, agent_key: str) -> str:
         from ..common.config import load_config
