@@ -1017,20 +1017,6 @@ dialog::backdrop {
 .progress-rejected .employee-progress-label small {
   color: inherit;
 }
-.employee-progress-link {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.35rem;
-  margin-top: 0.2rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.employee-progress-url {
-  color: var(--muted);
-  font-size: 0.85rem;
-  font-weight: 400;
-}
 .employee-latest-update .employee-update {
   padding: 1rem;
   border: 1px solid var(--border);

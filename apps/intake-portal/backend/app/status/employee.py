@@ -91,11 +91,7 @@ def application_url(
 
 
 def _deployment_step(snapshot: dict[str, Any], ready: bool, final_env: str) -> dict[str, str]:
-    step = {"id": "deployment", "label": "Deployment"}
-    url = application_url(snapshot, final_env=final_env)
-    if url:
-        step["url"] = url
-    return {**step, **_deployment_state(snapshot, ready, final_env)}
+    return {"id": "deployment", "label": "Deployment", **_deployment_state(snapshot, ready, final_env)}
 
 
 def _deployment_state(snapshot: dict[str, Any], ready: bool, final_env: str) -> dict[str, str]:

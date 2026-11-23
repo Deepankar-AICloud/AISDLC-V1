@@ -231,7 +231,7 @@ def test_generated_but_undeployed_request_is_not_reported_as_completed():
     assert employee_progress("completed", live)[-1]["detail"] == "Live in production"
 
 
-def test_deployment_step_shows_dev_url_even_when_staging_fails():
+def test_deployment_step_reports_where_it_runs_when_staging_fails():
     snap = {
         "completed": True,
         "stages": _all_merged(),
@@ -242,9 +242,7 @@ def test_deployment_step_shows_dev_url_even_when_staging_fails():
     }
     step = employee_progress(employee_status("complete", snap), snap)[-1]
     assert step["state"] == "delayed"
-    assert step["url"] == "https://dev.example"
     assert step["detail"].startswith("Running in the dev environment; the staging deployment needs attention")
-    assert "url" not in employee_progress("in_progress", {"stages": _all_merged()})[-1]
 
 
 def test_release_target_dev_completes_request_and_ignores_later_environments():
@@ -264,7 +262,6 @@ def test_release_target_dev_completes_request_and_ignores_later_environments():
     assert step == {
         "id": "deployment",
         "label": "Deployment",
-        "url": "https://dev.example",
         "state": "completed",
         "detail": "Live in the dev environment",
     }
