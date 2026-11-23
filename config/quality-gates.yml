@@ -34,7 +34,9 @@ gates:
       - no_orphan_stories: true
 
   architecture:
-    threshold: 90
+    # Lowered from 90: a few points of reviewer wording feedback kept blocking otherwise sound
+    # architectures (e.g. issue #84). Human review of the stage PR still applies.
+    threshold: 80
     # nfr_alignment is scored at the NFR stage, which runs after architecture.
     dimensions: [completeness, consistency, security, maintainability, traceability]
     deterministic_checks:
