@@ -22,9 +22,9 @@ concurrency:
   group: agentic-sdlc-${{ github.event.issue.number || inputs.issue_number }}
   cancel-in-progress: false
 
-# Least privilege.
+# Least privilege. actions: write is needed only to dispatch the release workflows at handoff.
 permissions:
-  actions: read
+  actions: write
   contents: write
   issues: write
   pull-requests: write
@@ -319,6 +319,45 @@ jobs:
             [[ $attempt == 3 ]] && exit 1
             sleep $((attempt * 15))
           done
+
+      - name: Start release pipeline (CI → Security → Deploy — DEV)
+        if: steps.outcome.outputs.status == 'HANDED_OFF'
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
+          ISSUE: ${{ steps.meta.outputs.issue }}
+        run: |
+          # Stage PRs are merged with GITHUB_TOKEN, and GitHub never starts push-triggered workflows
+          # from those merges. workflow_dispatch is exempt, so start the release pipeline explicitly.
+          # Deploy — DEV has no test gate of its own, so it only runs after CI passes on main.
+          REPO="$GITHUB_REPOSITORY"
+          SINCE="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)"
+          gh workflow run ci.yml --repo "$REPO" --ref main
+          gh workflow run security.yml --repo "$REPO" --ref main
+
+          CI_RUN=""
+          for attempt in $(seq 1 20); do
+            CI_RUN="$(gh run list --repo "$REPO" --workflow ci.yml --event workflow_dispatch \
+              --created ">=$SINCE" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+            [[ -n "$CI_RUN" ]] && break
+            sleep 6
+          done
+          if [[ -z "$CI_RUN" ]]; then
+            echo "::error::CI run did not start."
+            gh issue comment "$ISSUE" --repo "$REPO" \
+              --body "⚠️ Release pipeline: CI could not be started on \`main\`. Deployment was not started."
+            exit 1
+          fi
+
+          CI_URL="https://github.com/$REPO/actions/runs/$CI_RUN"
+          if ! gh run watch "$CI_RUN" --repo "$REPO" --exit-status --interval 30 > /dev/null; then
+            gh issue comment "$ISSUE" --repo "$REPO" \
+              --body "❌ Release pipeline: [CI]($CI_URL) failed on \`main\`. **Deploy — DEV was not started.** Fix the build or tests, then run *Deploy — DEV* manually."
+            exit 1
+          fi
+
+          gh workflow run deploy-dev.yml --repo "$REPO" --ref main
+          gh issue comment "$ISSUE" --repo "$REPO" \
+            --body "🚀 Release pipeline: [CI]($CI_URL) passed on \`main\`. **Deploy — DEV** has started; Security checks are running in parallel."
 
       - name: Fail-safe on needs-human / blocked
         if: steps.outcome.outputs.status == 'NEEDS_HUMAN' || steps.outcome.outputs.status == 'BLOCKED'

@@ -30,7 +30,6 @@ export default function ManagerTeamPage(): React.ReactElement {
 
   useEffect(() => {
     void refresh(1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
