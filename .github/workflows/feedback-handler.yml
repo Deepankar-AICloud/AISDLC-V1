@@ -100,10 +100,10 @@ jobs:
         run: |
           SUB="$(printf '%s' "$BODY" | head -n1 | sed -E 's#^/model[[:space:]]+([a-zA-Z-]+).*#\1#')"
           case "$SUB" in
-            approve|select|compare|status) echo "valid=true"  >> "$GITHUB_OUTPUT" ;;
+            approve|select|compare|status) echo "valid=true"  >> "$GITHUB_OUTPUT"
+                                           echo "name=$SUB"   >> "$GITHUB_OUTPUT" ;;
             *)                              echo "valid=false" >> "$GITHUB_OUTPUT" ;;
           esac
-          echo "name=$SUB" >> "$GITHUB_OUTPUT"
           # For `select`, capture "<model> <reason...>" as DATA (not instructions).
           ARGS="$(printf '%s' "$BODY" | head -n1 | sed -E 's#^/model[[:space:]]+[a-zA-Z-]+[[:space:]]*##')"
           MODEL="$(printf '%s' "$ARGS" | awk '{print $1}' | tr -cd 'A-Za-z0-9._-' | cut -c1-64)"
@@ -160,12 +160,13 @@ jobs:
         id: decision
         if: steps.cmd.outputs.valid == 'true'
         env:
+          CMD_NAME: ${{ steps.cmd.outputs.name }}
           CMD_MODEL: ${{ steps.cmd.outputs.model }}
           CMD_REASON: ${{ steps.cmd.outputs.reason }}
+          NUM: ${{ github.event.issue.number || github.event.pull_request.number }}
           GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          NUM="${{ github.event.issue.number || github.event.pull_request.number }}"
-          SUB="${{ steps.cmd.outputs.name }}"
+          SUB="$CMD_NAME"
           if [ "$SUB" = "status" ] || [ "$SUB" = "compare" ]; then
             # Surface the pending recommendation back to the thread.
             REC=$(python - "$NUM" <<'PY'
