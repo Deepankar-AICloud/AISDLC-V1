@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read
   id-token: write          # OIDC federated login to Azure
+  deployments: write       # record the deployed URL on the GitHub deployment
 
 concurrency:
   group: deploy-dev
@@ -98,3 +99,22 @@ jobs:
           curl --fail -s -o /dev/null --retry 10 --retry-delay 15 --retry-all-errors "$WEB/" \
             || { echo "DEV frontend not reachable — not proceeding."; exit 1; }
           echo "DEV deployed: web $WEB, api $API"
+
+      - name: Record deployed URL on the GitHub deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEB: ${{ steps.infra.outputs.webUrl }}
+        run: |
+          # The job-level environment URL is not always stored on the deployment record, and the
+          # intake portal reads it from there to show employees where their application runs.
+          DEPLOYMENT_ID="$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=dev&sha=$GITHUB_SHA&per_page=1" \
+            --jq '.[0].id // empty')"
+          if [[ -z "$DEPLOYMENT_ID" ]]; then
+            echo "::warning::No dev deployment found for $GITHUB_SHA; URL not recorded."
+            exit 0
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
+            -f state=success -f environment_url="$WEB" \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -f description="SmartServe DEV: $WEB" > /dev/null
+          echo "Recorded $WEB on deployment $DEPLOYMENT_ID"
