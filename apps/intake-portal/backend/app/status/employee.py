@@ -16,13 +16,24 @@ STEPS = (
 ACTIVE_RUN_STATES = {"queued", "in_progress", "waiting", "pending"}
 
 
+def _deployment_states(snapshot: dict[str, Any]) -> dict[str, str | None]:
+    by_env = {d.get("environment"): d for d in snapshot.get("deployments") or []}
+    return {env: (by_env.get(env) or {}).get("state") for env in ("dev", "staging", "production")}
+
+
+def is_live_in_production(snapshot: dict[str, Any]) -> bool:
+    return _deployment_states(snapshot)["production"] == "success"
+
+
 def employee_status(status: str, snapshot: dict[str, Any]) -> str:
     if status == "submit_failed":
         return "submitted"
     if status == "awaiting_info":
         return "more_information_required"
     if status == "complete" or snapshot.get("completed"):
-        return "completed"
+        # Generated and merged is not delivered: only a successful production deployment
+        # recorded on GitHub completes the request for the employee.
+        return "completed" if is_live_in_production(snapshot) else "in_progress"
     if status == "closed":
         return "rejected"
     if status == "running":
@@ -68,8 +79,7 @@ def application_url(snapshot: dict[str, Any], fallback: str = "", status: str = 
 
 
 def _deployment_step(status: str, snapshot: dict[str, Any], ready: bool) -> dict[str, str]:
-    by_env = {d.get("environment"): d for d in snapshot.get("deployments") or []}
-    state_of = {env: (by_env.get(env) or {}).get("state") for env in ("dev", "staging", "production")}
+    state_of = _deployment_states(snapshot)
     step = {"id": "deployment", "label": "Deployment"}
     if state_of["production"] == "success":
         return {**step, "state": "completed", "detail": "Live in production"}
@@ -81,8 +91,6 @@ def _deployment_step(status: str, snapshot: dict[str, Any], ready: bool) -> dict
         return {**step, "state": "current", "detail": "Running in the dev environment; moving to staging"}
     if any(state_of.values()):
         return {**step, "state": "current", "detail": "Deployment in progress"}
-    if status == "completed":
-        return {**step, "state": "completed", "detail": "Completed"}
     if ready:
         return {**step, "state": "current", "detail": "Waiting to be deployed"}
     return {**step, "state": "pending", "detail": "Not started"}
@@ -151,7 +159,17 @@ def employee_progress(status: str, snapshot: dict[str, Any] | None = None) -> li
     return progress
 
 
-def default_employee_update(status: str) -> str:
+def default_employee_update(status: str, snapshot: dict[str, Any] | None = None) -> str:
+    snapshot = snapshot or {}
+    if status == "in_progress" and snapshot.get("completed"):
+        states = _deployment_states(snapshot)
+        if any(v in {"failure", "error"} for v in states.values()):
+            return "Development is finished, but a deployment needs attention. The IT team is looking into it."
+        if states["staging"] == "success":
+            return "Your solution is running in staging and is waiting for production approval."
+        if states["dev"] == "success":
+            return "Your solution is running in the dev environment and is moving towards production."
+        return "Development is finished. Your request is waiting to be deployed."
     return {
         "submitted": "We received your request. The IT team will review it next.",
         "under_review": "Your request is being reviewed by the IT team. We will update you if we need anything else.",

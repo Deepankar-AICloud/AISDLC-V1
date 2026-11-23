@@ -126,7 +126,7 @@ def employee_request_dict(
     else:
         latest_update = {
             "from": "IT team",
-            "message": default_employee_update(status),
+            "message": default_employee_update(status, snap),
             "updated_at": _employee_timestamp(req.updated_at),
         }
 

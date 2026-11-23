@@ -8,7 +8,8 @@ from tests.conftest import CLEAR_REQUIREMENT
 
 def test_employee_status_maps_technical_lifecycle_to_plain_language():
     assert employee_status("awaiting_info", {}) == "more_information_required"
-    assert employee_status("closed", {"completed": True}) == "completed"
+    live = {"completed": True, "deployments": [{"environment": "production", "state": "success"}]}
+    assert employee_status("closed", live) == "completed"
     assert employee_status("closed", {}) == "rejected"
     assert employee_status("needs_attention", {}) == "under_review"
     progress = employee_progress("more_information_required")
@@ -201,6 +202,33 @@ def test_deployment_step_follows_stages_and_environments():
     failed = {"stages": _all_merged(), "deployments": [{"environment": "staging", "state": "failure", "url": ""}]}
     assert employee_progress("in_progress", failed)[-1]["state"] == "delayed"
     assert application_url(failed) is None
+
+
+def test_generated_but_undeployed_request_is_not_reported_as_completed():
+    from app.status.employee import default_employee_update
+
+    generated = {"completed": True, "stages": _all_merged("task") + [{"agent": "code", "state": "merged"}]}
+    status = employee_status("complete", generated)
+    assert status == "in_progress"
+    progress = employee_progress(status, generated)
+    assert all(step["state"] == "completed" for step in progress[:-1])
+    assert progress[-1] == {
+        "id": "deployment",
+        "label": "Deployment",
+        "state": "current",
+        "detail": "Waiting to be deployed",
+    }
+    assert default_employee_update(status, generated) == (
+        "Development is finished. Your request is waiting to be deployed."
+    )
+
+    in_dev = {**generated, "deployments": [{"environment": "dev", "state": "success", "url": "https://dev.example"}]}
+    assert employee_status("complete", in_dev) == "in_progress"
+    assert "dev environment" in default_employee_update("in_progress", in_dev)
+
+    live = {**generated, "deployments": [{"environment": "production", "state": "success", "url": "https://x"}]}
+    assert employee_status("complete", live) == "completed"
+    assert employee_progress("completed", live)[-1]["detail"] == "Live in production"
 
 
 def test_application_url_falls_back_to_configured_url_when_complete():

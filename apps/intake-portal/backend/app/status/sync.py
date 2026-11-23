@@ -15,6 +15,7 @@ from ..container import Container
 from ..db import Assignment, GitHubLink, IntakeRequest, User, utcnow
 from ..github import codeowners
 from ..github.http import GitHubError
+from .employee import is_live_in_production
 from .tracker import build_snapshot
 
 log = logging.getLogger(__name__)
@@ -126,10 +127,13 @@ class Poller:
         with self.c.db.sessionmaker() as db:
             due = db.scalars(
                 select(IntakeRequest).where(
-                    IntakeRequest.status.not_in([*FINAL, "submitting"]), IntakeRequest.issue_number.is_not(None)
+                    IntakeRequest.status.not_in(["closed", "submitting"]), IntakeRequest.issue_number.is_not(None)
                 )
             ).all()
             for req in due:
+                # Generation-complete requests keep syncing until production is live, so deployments show up.
+                if req.status == "complete" and is_live_in_production(req.status_snapshot or {}):
+                    continue
                 if req.last_synced_at and req.last_synced_at > cutoff:
                     continue
                 sync_request(self.c, db, req)
