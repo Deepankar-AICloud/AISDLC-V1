@@ -30,12 +30,34 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reason", type=str, default=None,
                         help="Override reason (required when choosing a non-recommended model)")
     parser.add_argument("--run-id", type=str, default="")
+    parser.add_argument("--auto", action="store_true",
+                        help="Timeout approval: accept the recommendation only if --agent is still "
+                             "waiting and no human has chosen a model")
+    parser.add_argument("--agent", type=str, default=None,
+                        help="With --auto: the stage the timer was started for")
     args = parser.parse_args(argv)
 
     st = load_state(args.issue, args.run_id)
     if st is None:
         print(json.dumps({"ok": False, "error": "no SDLC state for this issue"}))
         return 1
+
+    if args.auto:
+        pending = st.pending_model_confirmation or {}
+        agent = pending.get("agent")
+        if not agent or agent != args.agent or agent in st.selected_models:
+            print(json.dumps({"ok": True, "resume": False,
+                              "info": "nothing to approve: the stage is no longer waiting"}))
+            return 0
+        st.selected_models[agent] = pending.get("recommended_model")
+        st.model_overrides.pop(agent, None)
+        save_state(st)
+        print(json.dumps({
+            "ok": True, "agent": agent, "recommended": pending.get("recommended_model"),
+            "selected": pending.get("recommended_model"), "source": "timeout_auto_approval",
+            "reason": None, "resume": True,
+        }))
+        return 0
 
     chosen_arg = (args.model or "").strip()
     if chosen_arg and not MODEL_NAME.fullmatch(chosen_arg):
@@ -67,6 +89,12 @@ def main(argv: list[str] | None = None) -> int:
     pending = st.pending_model_confirmation
     agent = pending.get("agent")
     recommended = pending.get("recommended_model")
+    if agent in st.selected_models:
+        # Already confirmed (by a human or the timeout) and resuming; don't start the stage twice.
+        print(json.dumps({"ok": False, "error": f"the model for {agent} was already confirmed "
+                          f"({st.selected_models[agent]}); use /model select <model> after the "
+                          "stage starts to change later stages"}))
+        return 1
     chosen = chosen_arg or recommended
 
     st.selected_models[agent] = chosen

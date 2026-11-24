@@ -1,0 +1,103 @@
+name: Agentic SDLC — Model auto-approval
+
+# Started by the orchestrator when a stage pauses for a model choice. If nobody has answered
+# when the timer ends, the recommended model is approved and the stage resumes. A human
+# `/model approve` or `/model select` before then wins; this run then does nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Issue waiting for a model choice"
+        required: true
+        type: string
+      agent:
+        description: "Stage (agent key) the timer was started for"
+        required: true
+        type: string
+      minutes:
+        description: "Minutes to wait before approving the recommendation"
+        required: true
+        type: string
+
+concurrency:
+  group: model-auto-approve-${{ inputs.issue_number }}-${{ inputs.agent }}
+  cancel-in-progress: true
+
+permissions:
+  actions: write          # download state artifacts and resume the orchestrator
+  contents: read
+  issues: write
+
+jobs:
+  approve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      ISSUE_NUMBER: ${{ inputs.issue_number }}
+      AGENT: ${{ inputs.agent }}
+      MINUTES: ${{ inputs.minutes }}
+    steps:
+      - name: Validate inputs
+        run: |
+          [[ "$ISSUE_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::invalid issue number"; exit 1; }
+          [[ "$AGENT" =~ ^[a-z_]{2,32}$ ]] || { echo "::error::invalid agent"; exit 1; }
+          [[ "$MINUTES" =~ ^[0-9]{1,2}$ && "$MINUTES" -ge 1 && "$MINUTES" -le 60 ]] \
+            || { echo "::error::minutes must be 1-60"; exit 1; }
+
+      - name: Wait for a human choice
+        run: sleep $((MINUTES * 60))
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install dependencies
+        run: pip install -r scripts/requirements.txt
+
+      - name: Restore latest state
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=sdlc-state-issue-$ISSUE_NUMBER&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // empty')"
+          [[ -n "$RUN_ID" ]] || { echo "No state for issue #$ISSUE_NUMBER."; exit 1; }
+          mkdir -p .sdlc
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "sdlc-state-issue-$ISSUE_NUMBER" --dir .sdlc
+          test -f ".sdlc/issue-$ISSUE_NUMBER.json"
+
+      - name: Approve the recommendation if still waiting
+        id: decision
+        run: |
+          OUT="$(python -m scripts.sdlc.model_confirm --issue "$ISSUE_NUMBER" --auto --agent "$AGENT")"
+          echo "$OUT"
+          RESUME="$(printf '%s' "$OUT" | python -c 'import json,sys; print(str(bool(json.load(sys.stdin).get("resume"))).lower())')"
+          MODEL="$(printf '%s' "$OUT" | python -c 'import json,sys; print(json.load(sys.stdin).get("selected") or "")')"
+          echo "resume=$RESUME" >> "$GITHUB_OUTPUT"
+          echo "model=$MODEL" >> "$GITHUB_OUTPUT"
+
+      - name: Save approved state
+        if: steps.decision.outputs.resume == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdlc-state-issue-${{ inputs.issue_number }}
+          path: |
+            .sdlc/issue-${{ inputs.issue_number }}.json
+            .sdlc/issue-${{ inputs.issue_number }}-*.patch
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Resume the stage
+        if: steps.decision.outputs.resume == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
+          MODEL: ${{ steps.decision.outputs.model }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --body "⏱️ No model choice after $MINUTES minutes — approved the recommended model \`$MODEL\` for **$AGENT**. Resuming the stage…"
+          gh workflow run agentic-sdlc.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            --field issue_number="$ISSUE_NUMBER" --field state_run_id="$GITHUB_RUN_ID"

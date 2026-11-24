@@ -94,6 +94,10 @@ def _evaluator_choice(generator_model: Optional[str]):
     """Pick an evaluator model that DIFFERS from the generator when possible."""
     choice = select_model({"task_type": "qc", "complexity": "medium",
                            "reasoning": "high", "coding": "none"})
+    if choice.model.startswith("fusion") and choice.fallback_model:
+        # QC scores on a fixed tier model, never on the Fusion router that generated the artifact.
+        choice = choice.__class__(choice.provider, choice.fallback_model, choice.tier,
+                                  choice.selection_reason)
     if not generator_model or choice.model != generator_model:
         return choice.provider, choice.model
     # Same as generator -> use the tier fallback, else a stronger tier.

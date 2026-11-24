@@ -117,18 +117,24 @@ recommendation stage (separate from artifact approval):
    the best configured/available model, with alternatives, a reason, and
    **estimates** (labeled ESTIMATE / N·A — never fabricated).
 2. Behavior is driven by `model_selection_mode` in `config/models.yml`
-   (`MANUAL` / `RECOMMENDED` / `AUTO`; default `AUTO`) and the per-stage
-   `confirmation_gates`. With `fusion.enabled: true`, every stage runs on
-   **GitHub Copilot Fusion** (`--model fusion`, which routes each request to a
-   suitable model); QC still uses a different model than the generator.
-3. Model selection is **optional**. Only the release gate pauses at 🚦
-   `AWAITING_MODEL_CONFIRMATION` by default; other stages start immediately.
-   Artifact PR approvals by a human are unchanged.
-4. At any time a human may reply `/model select <model> [reason]` to pin a
-   model for the remaining stages (or to answer a paused gate),
-   `/model select auto` to return to Fusion, or `/model approve`,
-   `/model compare`, `/model status`. The choice (recommended vs override +
-   reason) is recorded for the Final Model Decision Report.
+   (`MANUAL` / `RECOMMENDED` / `AUTO`; default `RECOMMENDED`) and the per-stage
+   `confirmation_gates`. With `fusion.enabled: true`, the recommendation is a
+   **GitHub Copilot Fusion** effort level chosen by stage complexity
+   (`fusion.tiers`: High for BRD/PRD/Epic/NFR/Task, Max for Architecture/Code),
+   run as `copilot --model fusion --fusion-tier <level>`. QC always scores on a
+   tier model, never on Fusion, so it stays independent of the generator.
+3. Each generation stage (BRD, PRD, Epic, Architecture, NFR, Task, Code) pauses
+   at 🚦 `AWAITING_MODEL_CONFIRMATION` and posts the recommendation with every
+   option: `fusion-standard`, `fusion-high`, `fusion-max` and the tier models.
+   If nobody answers within `model_confirmation_timeout_minutes` (10), the
+   `model-auto-approve.yml` workflow approves the recommendation and resumes the
+   stage. Artifact PR approvals by a human are unchanged.
+4. Replies: `/model approve`, `/model select <model> [reason]` (for example
+   `/model select fusion-max`), `/model compare`, `/model status`. With no stage
+   waiting, `/model select <model>` pins a model for the remaining stages (they
+   then skip the pause) and `/model select auto` clears it. The choice
+   (recommended, override + reason, or timeout approval) is recorded for the
+   Final Model Decision Report.
 
 ### Step 2 — BRD generation (first agent)
 4. 🚦 State `REQUIREMENT_RECEIVED → BRD_GENERATION`.

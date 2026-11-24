@@ -107,6 +107,21 @@ def _rule_matches(match: dict[str, Any], capability: dict[str, Any]) -> bool:
     return True
 
 
+def fusion_model_for(tier: str) -> Optional[str]:
+    """Configured Copilot Fusion level (e.g. ``fusion-high``) for a capability tier."""
+    fusion = models_config().get("fusion") or {}
+    model = (fusion.get("tiers") or {}).get(tier) or fusion.get("model")
+    return str(model) if model else None
+
+
+def fusion_options() -> dict[str, str]:
+    """Selectable Copilot Fusion levels -> description."""
+    fusion = models_config().get("fusion") or {}
+    if not fusion.get("enabled"):
+        return {}
+    return {str(k): str(v) for k, v in (fusion.get("options") or {}).items()}
+
+
 def select_model(
     capability: dict[str, Any],
     *,
@@ -141,11 +156,12 @@ def select_model(
     preferred = tier.get("preferred", {})
     fallback = tier.get("fallback", {})
     fusion = cfg.get("fusion") or {}
-    if fusion.get("enabled") and fusion.get("model"):
+    fusion_model = fusion_model_for(chosen_tier) if fusion.get("enabled") else None
+    if fusion_model:
         # Copilot Fusion routes and orchestrates models itself; the tier model is the fallback.
         return ModelChoice(
             provider=preferred.get("provider", "copilot"),
-            model=str(fusion["model"]),
+            model=fusion_model,
             tier=chosen_tier,
             selection_reason=f"Copilot Fusion ({reason})",
             fallback_provider=preferred.get("provider"),
@@ -198,8 +214,12 @@ def recommend(
     choice = select_model(capability, qc_fail_count=qc_fail_count)
     hist = model_history.get(artifact, choice.model)
 
-    # Build alternatives from the other tiers.
-    alternatives: list[ModelAlternative] = []
+    # Alternatives: the other Copilot Fusion levels, then the tier models.
+    alternatives: list[ModelAlternative] = [
+        ModelAlternative(provider=choice.provider, model=name, tier="fusion", profile=profile,
+                         history=model_history.get(artifact, name))
+        for name, profile in fusion_options().items() if name != choice.model
+    ]
     for tier_name, tier in tiers.items():
         pref = tier.get("preferred", {})
         if pref.get("model") and pref["model"] != choice.model:
@@ -221,9 +241,12 @@ def recommend(
         f"optimizing quality(w={qw}) vs cost(w={cw})."
     )
     if choice.selection_reason.startswith("Copilot Fusion"):
+        level = fusion_options().get(choice.model, choice.model)
         reason = (
-            f"Copilot Fusion routes and orchestrates models for '{artifact}' "
-            f"(capability tier {choice.tier}; tier fallback {choice.fallback_model})."
+            f"{level}: Copilot routes and orchestrates models for '{artifact}' "
+            f"(capability tier {choice.tier}; reasoning={capability.get('reasoning', 'none')}, "
+            f"coding={capability.get('coding', 'none')}, "
+            f"complexity={capability.get('complexity', 'none')})."
         )
     if hist:
         reason += (f" Historical {artifact} on {choice.model}: "

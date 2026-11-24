@@ -53,6 +53,16 @@ def _copilot_available() -> bool:
     return shutil.which("copilot") is not None
 
 
+FUSION_PREFIX = "fusion-"
+
+
+def cli_model_args(model: str) -> list[str]:
+    """Copilot CLI arguments for a model id; ``fusion-<level>`` selects a Fusion effort level."""
+    if model.startswith(FUSION_PREFIX):
+        return ["--model", "fusion", "--fusion-tier", model[len(FUSION_PREFIX):]]
+    return ["--model", model]
+
+
 def _invoke(cmd: list[str], prompt: str, timeout_s: int, cwd: Optional[str],
             env: dict[str, str]) -> subprocess.CompletedProcess:
     return subprocess.run(
@@ -102,7 +112,7 @@ def run_llm(
         )
 
     # Prompt goes via stdin: long artifacts exceed OS command-line length limits.
-    cmd = ["copilot", "--model", actual_model, "--allow-all-tools", "--silent"]
+    cmd = ["copilot", *cli_model_args(actual_model), "--allow-all-tools", "--silent"]
     env = os.environ.copy()
     for key in ("GH_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN",
                 "ACTIONS_ID_TOKEN_REQUEST_TOKEN"):
@@ -126,7 +136,7 @@ def run_llm(
                 and "is not available" in (proc.stderr or proc.stdout or "")):
             usage.actual_model = fallback_model
             usage.fallback_reason = f"model '{actual_model}' not available to this account"
-            cmd[cmd.index("--model") + 1] = fallback_model
+            cmd = ["copilot", *cli_model_args(fallback_model), "--allow-all-tools", "--silent"]
             proc = _invoke(cmd, prompt, timeout_s, workdir, env)
     except subprocess.TimeoutExpired:
         usage.latency_ms = int((time.monotonic() - start) * 1000)

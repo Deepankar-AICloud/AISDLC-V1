@@ -210,28 +210,49 @@ jobs:
         if: steps.outcome.outputs.status == 'AWAITING_MODEL_CONFIRMATION'
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
+          ISSUE: ${{ steps.meta.outputs.issue }}
+          STAGE: ${{ steps.outcome.outputs.stage }}
         run: |
-          ISSUE="${{ steps.meta.outputs.issue }}"
-          REC=$(python -c "import json;d=json.load(open('/tmp/outcome.json'));print(json.dumps(d.get('recommendation') or {}, indent=2))")
-          gh issue comment "$ISSUE" --body "$(cat <<EOF
-          ## 🤖 AI Model Recommendation — ${{ steps.outcome.outputs.stage }}
+          TIMEOUT="$(python -c "from scripts.sdlc.common.config import models_config as m; print(m().get('model_confirmation_timeout_minutes') or '')")"
+          python - "$TIMEOUT" > /tmp/model_gate.md <<'PY'
+          import json, os, sys
+          d = json.load(open("/tmp/outcome.json"))
+          rec = d.get("recommendation") or {}
+          timeout = sys.argv[1]
+          rows = [f"| ⭐ `{rec.get('recommended_model')}` | {rec.get('reason', '')} |"]
+          rows += [f"| `{a['model']}` | {a.get('profile', '')} |" for a in rec.get("alternatives", [])]
+          auto = (f"If nobody answers within **{timeout} minutes**, the recommended model "
+                  "(⭐) is approved automatically." if timeout else
+                  "Generation starts once a model is confirmed.")
+          print(f"""## 🤖 AI Model Recommendation — {os.environ['STAGE']}
 
-          **Recommended model:** \`${{ steps.outcome.outputs.recommended_model }}\`
-          **Selection mode:** ${{ steps.outcome.outputs.selection_mode }}
+          **Recommended:** `{rec.get('recommended_model')}`
 
-          Details (reason, alternatives, estimates — ESTIMATE/N·A where unknown):
-          \`\`\`json
-          $REC
-          \`\`\`
+          | Model / option | Profile |
+          |---|---|
+          {chr(10).join(rows)}
 
           **Choose one** (model confirmation is separate from artifact approval):
-          - \`/model approve\` — use the recommended model
-          - \`/model select <model> [reason]\` — pick a different configured model
-          - \`/model compare\` — show the pending recommendation again
+          - `/model approve` — use the recommended model (⭐)
+          - `/model select fusion-standard` · `/model select fusion-high` · `/model select fusion-max` — pick a Copilot Fusion effort level
+          - `/model select <model> [reason]` — pick any other model from the table
+          - `/model compare` — show this recommendation again
 
-          Generation will start once a model is confirmed.
-          EOF
-          )"
+          {auto}
+
+          <details><summary>Details (capability, estimates — ESTIMATE/N·A where unknown)</summary>
+
+          ```json
+          {json.dumps(rec, indent=2)}
+          ```
+          </details>""")
+          PY
+          gh issue comment "$ISSUE" --body-file /tmp/model_gate.md
+          AGENT="$(python -c "import json;print((json.load(open('/tmp/outcome.json')).get('agent') or ''))")"
+          if [[ -n "$TIMEOUT" && -n "$AGENT" ]]; then
+            gh workflow run model-auto-approve.yml --repo "$GITHUB_REPOSITORY" --ref main \
+              --field issue_number="$ISSUE" --field agent="$AGENT" --field minutes="$TIMEOUT"
+          fi
           echo "Paused for model confirmation — not generating yet."
 
       - name: Open or update artifact PR (human gate)
