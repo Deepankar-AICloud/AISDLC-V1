@@ -105,6 +105,7 @@ class Container:
         def load() -> list[str]:
             text = self.service.get_file("config/models.yml", self.settings.github_base_branch)
             models: set[str] = set()
+            fusion: list[str] = []
             if text:
                 try:
                     cfg = yaml.safe_load(text) or {}
@@ -112,9 +113,13 @@ class Container:
                         for k in ("preferred", "fallback"):
                             if isinstance(tier.get(k), dict) and tier[k].get("model"):
                                 models.add(str(tier[k]["model"]))
+                    fusion_cfg = cfg.get("fusion") or {}
+                    if fusion_cfg.get("enabled"):
+                        fusion = [str(m) for m in (fusion_cfg.get("options") or {})]
                 except yaml.YAMLError:
                     log.warning("config/models.yml could not be parsed")
-            return sorted(models) or ["gpt-5", "gpt-5-mini", "claude-sonnet-5"]
+            # Copilot Fusion levels first, then the tier models.
+            return fusion + sorted(models - set(fusion)) or ["gpt-5", "gpt-5-mini", "claude-sonnet-5"]
 
         try:
             return self.cached("models", 600, load)

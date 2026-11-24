@@ -274,6 +274,20 @@ def test_model_commands(portal):
     assert {x["user"]["login"] for x in portal.fake.s.comments[n] if x["body"].startswith("/model")} == {"bob-gh"}
 
 
+def test_model_list_offers_copilot_fusion_levels_first(portal):
+    portal.fake.s.files["main"]["config/models.yml"] = b"""
+fusion:
+  enabled: true
+  options: {fusion-standard: Standard, fusion-high: High, fusion-max: Max}
+tiers:
+  tier2_medium: {preferred: {model: gpt-5.5}, fallback: {model: claude-sonnet-4.6}}
+"""
+    portal.connect("bob", "bob-gh")
+    assert portal.client("bob").get("/api/commands").json()["models"] == [
+        "fusion-standard", "fusion-high", "fusion-max", "claude-sonnet-4.6", "gpt-5.5"
+    ]
+
+
 def test_commands_need_github_write_access(portal_factory):
     p = portal_factory(default_reviewers=["mallory-gh"])
     req, pr = in_review(p)
