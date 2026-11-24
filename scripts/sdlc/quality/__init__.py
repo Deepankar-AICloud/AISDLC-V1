@@ -149,15 +149,20 @@ def _semantic(content: str, artifact: str, gate: dict[str, Any],
 
 
 def _parse_scorecard(text: str) -> Optional[dict[str, Any]]:
-    """Return the first JSON object in text that has a 'dimensions' mapping."""
+    """Return the first JSON object in text that has a 'dimensions' mapping.
+
+    The CLI can hard-wrap long replies, putting raw line breaks inside JSON strings
+    (even inside keys), so retry with line breaks removed before giving up.
+    """
     decoder = json.JSONDecoder()
-    for match in re.finditer(r"\{", text):
-        try:
-            obj, _ = decoder.raw_decode(text, match.start())
-        except ValueError:
-            continue
-        if isinstance(obj, dict) and isinstance(obj.get("dimensions"), dict):
-            return obj
+    for candidate in (text, text.replace("\r", "").replace("\n", "")):
+        for match in re.finditer(r"\{", candidate):
+            try:
+                obj, _ = decoder.raw_decode(candidate, match.start())
+            except ValueError:
+                continue
+            if isinstance(obj, dict) and isinstance(obj.get("dimensions"), dict):
+                return obj
     return None
 
 
