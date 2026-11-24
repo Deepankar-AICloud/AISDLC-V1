@@ -198,7 +198,7 @@ jobs:
           if [ "$RESUME" = "true" ]; then
             gh issue comment "$NUM" --body $'✅ Model decision recorded:\n```json\n'"$OUT"$'\n```\nResuming the stage…'
           else
-            gh issue comment "$NUM" --body $'✅ Model preference saved for the remaining stages:\n```json\n'"$OUT"$'\n```\nIt applies from the next stage that starts.'
+            gh issue comment "$NUM" --body $'✅ Model preference saved for the remaining stages:\n```json\n'"$OUT"$'\n```\nEach remaining stage still shows its AI Model Recommendation with this model pre-selected (⭐).'
           fi
 
       - name: Save confirmed model state

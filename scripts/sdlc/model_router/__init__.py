@@ -11,6 +11,7 @@ signal — never fabricating cost, token, quality, or latency values.
 """
 from __future__ import annotations
 
+import dataclasses
 import os
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -195,6 +196,28 @@ def _estimate_usage(model: str, context_len: Optional[int]) -> dict[str, Any]:
         "cost_type": "ESTIMATED",
         "pricing_basis": "config/pricing.yml" if rate else "unavailable",
     }
+
+
+def prefer_model(rec: ModelRecommendation, model: str) -> ModelRecommendation:
+    """The recommendation with a human-pinned model as the recommended option.
+
+    The router's own pick moves into the alternatives, so the stage still offers every option.
+    """
+    if model == rec.recommended.model:
+        return rec
+    original = rec.recommended
+    profile = fusion_options().get(original.model) or "Router recommendation"
+    alternatives = [ModelAlternative(original.provider, original.model, original.tier,
+                                     f"Router recommendation - {profile}")]
+    alternatives += [a for a in rec.alternatives if a.model != model]
+    return dataclasses.replace(
+        rec,
+        recommended=dataclasses.replace(original, model=model,
+                                        selection_reason=f"pinned with /model select ({model})"),
+        alternatives=alternatives,
+        reason=(f"Pre-selected: you pinned `{model}` for the remaining stages with /model select. "
+                f"The router recommends `{original.model}` for this stage. " + rec.reason),
+    )
 
 
 def recommend(
