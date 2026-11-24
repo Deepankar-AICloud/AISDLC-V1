@@ -28,7 +28,7 @@ from ..db import Draft, IntakeRequest, User, utcnow
 from ..errors import ApiError
 from ..extract import ExtractionError, Limits, run_extraction, scan_file
 from ..github.http import GitHubError
-from .autofill import suggest
+from .autofill import copilot_fields, suggest
 from .issue_builder import ContentTooLargeError, DocumentText, IntakeContent, build_issue
 from .readiness import completeness
 
@@ -93,52 +93,15 @@ class IntakeService:
         fields = clean_fields(fields_raw)
         if len(pasted) > self.s.max_pasted_chars:
             raise ApiError(422, "pasted_too_long", f"Pasted text is limited to {self.s.max_pasted_chars:,} characters.")
-        if len(uploads) > self.s.max_files:
-            raise ApiError(422, "too_many_files", f"Upload at most {self.s.max_files} files at a time.")
-        total = sum(len(d) for _, d in uploads)
-        if total > self.s.max_total_bytes:
-            raise ApiError(
-                413,
-                "total_too_large",
-                f"Files total {total // (1024 * 1024)} MB; the limit is {self.s.max_total_bytes // (1024 * 1024)} MB.",
-            )
+        self._check_upload_limits(uploads)
         draft_id = new_id("drf")
         ddir = self._draft_dir(draft_id)
         ddir.mkdir(parents=True, exist_ok=True)
         files: list[dict[str, Any]] = []
         for idx, (name, data) in enumerate(uploads):
-            fid = f"f{idx + 1}"
-            entry: dict[str, Any] = {
-                "id": fid,
-                "filename": name[:200],
-                "size": len(data),
-                "sha256": hashlib.sha256(data).hexdigest(),
-            }
-            try:
-                scan_file(self.s.malware_scan_hook, name, data)
-                res = run_extraction(
-                    name,
-                    data,
-                    self.limits,
-                    isolation=self.s.extraction_isolation,
-                    timeout=self.s.extraction_timeout_seconds,
-                    memory_mb=self.s.extraction_memory_mb,
-                )
-                entry.update(res.to_dict())
-                entry["filename"] = res.filename
-                entry["error"] = None
-                (ddir / fid).write_bytes(self.c.cipher.encrypt(data))
-            except ExtractionError as exc:
-                entry.update(
-                    {
-                        "error": {"code": exc.code, "message": exc.message},
-                        "text": "",
-                        "warnings": [],
-                        "injection_flags": [],
-                        "kind": "",
-                        "chars": 0,
-                    }
-                )
+            entry = self._extract(f"f{idx + 1}", name, data)
+            if not entry["error"]:
+                (ddir / entry["id"]).write_bytes(self.c.cipher.encrypt(data))
             files.append(entry)
         autofill = self._autofill(fields, files)
         fields = {**fields, **autofill["fields"]}
@@ -156,11 +119,73 @@ class IntakeService:
         result["autofill"] = autofill
         return result
 
-    def _autofill(self, fields: dict[str, str], files: list[dict[str, Any]]) -> dict[str, Any]:
+    def _check_upload_limits(self, uploads: list[tuple[str, bytes]]) -> None:
+        if len(uploads) > self.s.max_files:
+            raise ApiError(422, "too_many_files", f"Upload at most {self.s.max_files} files at a time.")
+        total = sum(len(d) for _, d in uploads)
+        if total > self.s.max_total_bytes:
+            raise ApiError(
+                413,
+                "total_too_large",
+                f"Files total {total // (1024 * 1024)} MB; the limit is {self.s.max_total_bytes // (1024 * 1024)} MB.",
+            )
+
+    def _extract(self, fid: str, name: str, data: bytes) -> dict[str, Any]:
+        entry: dict[str, Any] = {
+            "id": fid,
+            "filename": name[:200],
+            "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+        try:
+            scan_file(self.s.malware_scan_hook, name, data)
+            res = run_extraction(
+                name,
+                data,
+                self.limits,
+                isolation=self.s.extraction_isolation,
+                timeout=self.s.extraction_timeout_seconds,
+                memory_mb=self.s.extraction_memory_mb,
+            )
+            entry.update(res.to_dict())
+            entry["filename"] = res.filename
+            entry["error"] = None
+        except ExtractionError as exc:
+            entry.update(
+                {
+                    "error": {"code": exc.code, "message": exc.message},
+                    "text": "",
+                    "warnings": [],
+                    "injection_flags": [],
+                    "kind": "",
+                    "chars": 0,
+                }
+            )
+        return entry
+
+    def autofill(self, fields_raw: dict[str, Any], uploads: list[tuple[str, bytes]]) -> dict[str, Any]:
+        """Requirement details read from uploaded documents, before preview (nothing is stored)."""
+        fields = clean_fields(fields_raw)
+        self._check_upload_limits(uploads)
+        files = [self._extract(f"f{i + 1}", name, data) for i, (name, data) in enumerate(uploads)]
+        result = self._autofill(fields, files, use_ai=True)
+        result["errors"] = [{"filename": f["filename"], **f["error"]} for f in files if f["error"]]
+        return result
+
+    def _autofill(self, fields: dict[str, str], files: list[dict[str, Any]], *, use_ai: bool = False) -> dict[str, Any]:
         docs = [(f["filename"], f.get("text") or "") for f in files if not f.get("error")]
         if not self.s.intake_autofill_enabled or not docs:
             return {"fields": {}, "source": None, "labels": {}}
-        return suggest(fields, docs)
+        ai = self._ai_fields if use_ai and self.s.github_mode == "app" else None
+        return suggest(fields, docs, ai=ai)
+
+    def _ai_fields(self, text: str) -> dict[str, str]:
+        return copilot_fields(
+            text,
+            token=self.s.copilot_github_token.get_secret_value(),
+            model=self.s.intake_ai_model,
+            timeout=self.s.intake_ai_timeout_seconds,
+        )
 
     def _content(
         self, user: User, ref: str, fields: dict[str, str], pasted: str, files: list[dict[str, Any]]

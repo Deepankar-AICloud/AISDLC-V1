@@ -107,8 +107,12 @@ class Settings(BaseSettings):
     feature_ocr: bool = False
     malware_scan_hook: str = ""  # "module:function"; empty = no-op
     draft_ttl_minutes: int = 120
-    # Fill empty Requirement details at preview from matching headings in uploaded documents.
+    # Fill empty Requirement details from uploaded documents: the Copilot CLI when COPILOT_GITHUB_TOKEN
+    # is set and GitHub runs in "app" mode, otherwise matching document headings.
     intake_autofill_enabled: bool = True
+    copilot_github_token: SecretStr = SecretStr("")
+    intake_ai_model: str = "fusion-standard"
+    intake_ai_timeout_seconds: int = 150
     issue_body_budget: int = 60_000
     issue_comment_budget: int = 60_000
     max_issue_visible_chars: int = 900_000
@@ -144,6 +148,7 @@ class Settings(BaseSettings):
 
     # --- Rate limits (per user, per minute) -----------------------------------
     rate_limit_submit_per_min: int = 6
+    rate_limit_autofill_per_min: int = 10
     rate_limit_actions_per_min: int = 30
     rate_limit_reads_per_min: int = 240
     rate_limit_login_per_min: int = Field(default=10, ge=1)

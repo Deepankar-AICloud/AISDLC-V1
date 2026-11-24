@@ -42,6 +42,10 @@ param tokenEncryptionKey string
 @secure()
 param sessionSecret string
 
+@secure()
+@description('Optional GitHub token with Copilot access. Lets the portal fill Requirement details from uploaded documents; empty uses document headings only.')
+param copilotGithubToken string = ''
+
 var serviceName = 'portal'
 var placeholderImage = 'mcr.microsoft.com/appsvc/staticsite:latest'
 // The portal reads "\n" escapes in GITHUB_APP_PRIVATE_KEY, which keeps the app setting single-line.
@@ -159,7 +163,7 @@ resource site 'Microsoft.Web/sites@2024-04-01' existing = {
 resource appSettings 'Microsoft.Web/sites/config@2024-04-01' = {
   parent: site
   name: 'appsettings'
-  properties: {
+  properties: union({
     WEBSITES_PORT: '8000'
     WEBSITES_ENABLE_APP_SERVICE_STORAGE: 'true'
     // The first provision runs a placeholder image on 8080, so keep its warm-up wait short.
@@ -180,7 +184,7 @@ resource appSettings 'Microsoft.Web/sites/config@2024-04-01' = {
     GITHUB_WEBHOOK_SECRET: githubWebhookSecret
     TOKEN_ENCRYPTION_KEY: tokenEncryptionKey
     SESSION_SECRET: sessionSecret
-  }
+  }, empty(copilotGithubToken) ? {} : { COPILOT_GITHUB_TOKEN: copilotGithubToken })
 }
 
 output webAppName string = webApp.outputs.name

@@ -224,6 +224,26 @@ async def preview(
     return await run_in_threadpool(IntakeService(c).preview, db, user, fields_data, pasted_text, uploads)
 
 
+@router.post("/intake/autofill")
+async def autofill(
+    fields: str = Form("{}"),
+    files: list[UploadFile] = File(default_factory=list),
+    user: User = Depends(rate_limit("autofill")),
+    c: Container = Depends(container),
+) -> dict[str, Any]:
+    """Read uploaded documents and suggest values for the empty Requirement details fields."""
+    try:
+        fields_data = json.loads(fields or "{}")
+        assert isinstance(fields_data, dict)
+    except (ValueError, AssertionError) as exc:
+        raise ApiError(422, "invalid_fields", "Form fields could not be read.") from exc
+    uploads: list[tuple[str, bytes]] = []
+    for f in files:
+        uploads.append((f.filename or "file", await f.read(c.settings.max_file_bytes + 1)))
+        await f.close()
+    return await run_in_threadpool(IntakeService(c).autofill, fields_data, uploads)
+
+
 class SubmitBody(BaseModel):
     draft_id: str
     fields: dict[str, str] | None = None

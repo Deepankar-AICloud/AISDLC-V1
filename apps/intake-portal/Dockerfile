@@ -12,9 +12,14 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
+# ---- Node for the Copilot CLI (fills Requirement details from uploaded documents) --------------
+FROM node:22.12.0-bookworm-slim AS node
+
 # ---- runtime ----------------------------------------------------------------
 FROM python:3.12.8-slim-bookworm AS runtime
 ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG NPM_CONFIG_REGISTRY=https://registry.npmjs.org/
+ARG COPILOT_CLI_VERSION=1.0.113
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -28,6 +33,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000
 
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin portal
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && npm install -g --registry "${NPM_CONFIG_REGISTRY}" --no-audit --no-fund "@github/copilot@${COPILOT_CLI_VERSION}" \
+ && npm cache clean --force \
+ && copilot --version
 WORKDIR /app
 COPY backend/requirements.lock ./
 RUN pip install --index-url "${PIP_INDEX_URL}" --require-hashes --no-deps -r requirements.lock

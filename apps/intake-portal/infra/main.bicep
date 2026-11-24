@@ -163,6 +163,7 @@ module portal 'modules/portal.bicep' = if (deployPortal) {
     githubWebhookSecret: portalWebhookSecret
     tokenEncryptionKey: portalTokenEncryptionKey
     sessionSecret: portalSessionSecret
+    copilotGithubToken: copilotGithubToken
   }
 }
 

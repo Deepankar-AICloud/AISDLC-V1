@@ -46,6 +46,7 @@ def rate_limit(bucket: str):
     def dep(request: Request, user: User = Depends(current_user), c: Container = Depends(container)) -> User:
         per = {
             "submit": c.settings.rate_limit_submit_per_min,
+            "autofill": c.settings.rate_limit_autofill_per_min,
             "action": c.settings.rate_limit_actions_per_min,
             "read": c.settings.rate_limit_reads_per_min,
         }[bucket]

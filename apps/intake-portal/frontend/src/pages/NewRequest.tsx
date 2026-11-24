@@ -52,6 +52,10 @@ export function NewRequestPage() {
     source: null,
   });
   const [files, setFiles] = useState<LocalFile[]>([]);
+  const [reading, setReading] = useState<"" | "busy" | "done" | "none" | "error">("");
+  const readSeq = useRef(0);
+  const fieldsRef = useRef(fields);
+  fieldsRef.current = fields;
   const [preview, setPreview] = useState<Preview | null>(null);
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [busy, setBusy] = useState<"" | "preview" | "submit">("");
@@ -69,6 +73,32 @@ export function NewRequestPage() {
 
   if (!isRequester(me))
     return <Alert kind="info">Submitting requirements needs the Requester role in the portal.</Alert>;
+
+  // Reads newly added documents and fills the Requirement details the submitter has left empty.
+  async function readDocuments(selected: LocalFile[]) {
+    const usable = selected.filter((f) => !f.problem);
+    const seq = ++readSeq.current;
+    if (!usable.length) {
+      setReading("");
+      return;
+    }
+    setReading("busy");
+    try {
+      const form = new FormData();
+      form.set("fields", JSON.stringify(fields));
+      usable.forEach((f) => form.append("files", f.file, f.file.name));
+      const r = await api<NonNullable<Preview["autofill"]>>("/api/intake/autofill", { form });
+      if (seq !== readSeq.current) return; // a newer selection superseded this one
+      const current = fieldsRef.current;
+      const picked = Object.fromEntries(Object.entries(r.fields).filter(([k]) => !(current[k] ?? "").trim()));
+      const added = Object.keys(picked);
+      setFields((cur) => ({ ...cur, ...picked }));
+      setAutofilled((prev) => ({ keys: [...new Set([...prev.keys, ...added])], source: r.source }));
+      setReading(added.length ? "done" : "none");
+    } catch {
+      if (seq === readSeq.current) setReading("error");
+    }
+  }
 
   async function runPreview() {
     setError("");
@@ -141,16 +171,53 @@ export function NewRequestPage() {
         }}
       >
         <div className="card">
-          <h2>Requirement details</h2>
+          <h2>Supporting documents</h2>
           <p className="hint">
-            Fill these in, or just upload your supporting documents in any format. When you press Preview, empty fields
-            are filled from matching headings in the documents; anything else is converted into these details by AISDLC
-            after you submit, using only what your documents say.
+            Upload your requirement documents in any format and the Requirement details below are filled in for you from
+            them. You can also type the details yourself.
           </p>
+          <Dropzone
+            files={files}
+            onChange={(f) => {
+              const added = f.filter((x) => !files.includes(x));
+              setFiles(f);
+              setPreview(null);
+              if (added.length) void readDocuments(added);
+            }}
+            allowed={cfg.allowed_extensions}
+            maxFiles={cfg.max_files}
+            maxMb={cfg.max_file_mb}
+          />
+          {totalBytes > cfg.max_total_mb * 1024 * 1024 && (
+            <Alert kind="error">
+              Total size {formatBytes(totalBytes)} is over the {cfg.max_total_mb} MB limit.
+            </Alert>
+          )}
+          <div role="status" aria-live="polite">
+            {reading === "busy" && (
+              <Alert kind="info">Reading your documents and filling in the Requirement details… (up to a minute)</Alert>
+            )}
+            {reading === "none" && (
+              <Alert kind="info">
+                Your documents did not state any of the empty details. Fill them in, or submit and AISDLC will ask for
+                anything it needs.
+              </Alert>
+            )}
+            {reading === "error" && (
+              <Alert kind="warn">
+                The documents could not be read automatically. Fill in the details yourself; the documents are still
+                attached.
+              </Alert>
+            )}
+          </div>
+
+          <h2>Requirement details</h2>
           {autofilled.keys.length > 0 && (
             <Alert kind="info" title="Filled from your documents">
-              The fields marked below were taken from matching headings in your documents. Check them and correct
-              anything before you submit.
+              {autofilled.source === "ai"
+                ? "Copilot read your documents and filled the fields marked below, using only what they say."
+                : "The fields marked below were taken from matching headings in your documents."}{" "}
+              Check them and correct anything before you submit.
             </Alert>
           )}
           {REQUIREMENT_FIELDS.map((f) => (
@@ -172,22 +239,6 @@ export function NewRequestPage() {
               />
             </div>
           ))}
-          <h2>Supporting documents</h2>
-          <Dropzone
-            files={files}
-            onChange={(f) => {
-              setFiles(f);
-              setPreview(null);
-            }}
-            allowed={cfg.allowed_extensions}
-            maxFiles={cfg.max_files}
-            maxMb={cfg.max_file_mb}
-          />
-          {totalBytes > cfg.max_total_mb * 1024 * 1024 && (
-            <Alert kind="error">
-              Total size {formatBytes(totalBytes)} is over the {cfg.max_total_mb} MB limit.
-            </Alert>
-          )}
         </div>
 
         <details className="card">
