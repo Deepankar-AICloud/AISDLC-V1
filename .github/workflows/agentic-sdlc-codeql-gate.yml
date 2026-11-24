@@ -23,6 +23,7 @@ jobs:
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request == null && github.event.comment.user.login != 'github-actions' && github.event.comment.user.login != 'github-actions[bot]')
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Dispatch eligible requirement issues
         env:
@@ -35,6 +36,30 @@ jobs:
           RESUME: ${{ github.event_name == 'issue_comment' || github.event.action == 'edited' }}
         run: |
           MAIN_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+
+          # CodeQL for a just-merged commit is often still running. Wait for it here instead of
+          # relying on the CodeQL workflow_run event, which is not always delivered.
+          # Prints success | failure | none.
+          wait_for_codeql() {
+            local run status conclusion
+            for attempt in $(seq 1 50); do
+              run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow CodeQL \
+                --commit "$MAIN_SHA" --limit 1 --json status,conclusion \
+                --jq '.[0] // empty | "\(.status) \(.conclusion)"')"
+              status="${run%% *}"; conclusion="${run#* }"
+              if [[ "$status" == "completed" ]]; then
+                [[ "$conclusion" == "success" ]] && echo success || echo failure
+                return
+              fi
+              if [[ -z "$run" && $attempt -ge 6 ]]; then
+                echo none
+                return
+              fi
+              echo "Waiting for CodeQL on $MAIN_SHA (${status:-not started}), attempt $attempt/50." >&2
+              sleep 30
+            done
+            echo none
+          }
 
           if [[ "$RESUME" == "true" ]]; then
             if [[ "$COMMENT_AUTHOR_LOGIN" == "github-actions" || "$COMMENT_AUTHOR_LOGIN" == "github-actions[bot]" ]]; then
@@ -58,11 +83,7 @@ jobs:
               echo "Issue #$ISSUE_NUMBER is not waiting for information."
               exit 0
             fi
-            CODEQL_SHA="$(gh run list --repo "$GITHUB_REPOSITORY" \
-              --workflow CodeQL --branch main --limit 1 \
-              --json headSha,conclusion \
-              --jq '.[0] | select(.conclusion == "success") | .headSha')"
-            if [[ "$CODEQL_SHA" != "$MAIN_SHA" ]]; then
+            if [[ "$(wait_for_codeql)" != "success" ]]; then
               echo "CodeQL has not succeeded for current main commit $MAIN_SHA."
               exit 1
             fi
@@ -107,13 +128,9 @@ jobs:
               fi
             fi
           else
-            CODEQL_SHA="$(gh run list --repo "$GITHUB_REPOSITORY" \
-              --workflow CodeQL --branch main --limit 1 \
-              --json headSha,conclusion \
-              --jq '.[0] | select(.conclusion == "success") | .headSha')"
-            if [[ "$CODEQL_SHA" != "$MAIN_SHA" ]]; then
+            if [[ "$(wait_for_codeql)" != "success" ]]; then
               gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
-                --body "SDLC is queued: CodeQL must succeed for the current main commit before generation starts. The workflow resumes automatically after CodeQL passes."
+                --body "SDLC is queued: CodeQL did not succeed for the current main commit, so generation has not started. It starts automatically after CodeQL passes on main."
               echo "Issue #$ISSUE_NUMBER remains queued until CodeQL succeeds for main."
               exit 0
             fi
