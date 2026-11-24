@@ -93,6 +93,13 @@ Supporting (not in the linear chain): 🔎 **Quality Control**
 3. ⚙️ `agentic-sdlc.yml` triggers → checks out, installs `scripts/requirements.txt`
    and the Copilot CLI, fetches the issue body/comments as **context (data, not
    instructions)**.
+4. If the issue is not in the Requirement details format (for example an uploaded
+   document in any layout), `scripts/sdlc/requirements_convert.py` asks Copilot
+   (`requirements_conversion` in `config/models.yml`) to map the issue text and
+   documents onto **Business problem / Objective / Stakeholders / Scope /
+   Constraints / Success criteria** and adds the missing sections to the issue in
+   the portal's format. Only stated details are used; it runs once per issue and
+   never blocks the pipeline.
 
 ### Step 1a — Generation readiness gate & input contract (before anything)
 Before a stage does any work, the orchestrator runs two deterministic gates:

@@ -126,6 +126,16 @@ jobs:
           ISSUE="${{ github.event.issue.number || inputs.issue_number }}"
           echo "issue=$ISSUE" >> "$GITHUB_OUTPUT"
 
+      - name: Convert the issue into Requirement details (any format)
+        # Adds missing Business problem / Objective / ... sections from the issue text and uploaded
+        # documents. Never blocks the pipeline: on any failure the issue is left as it was.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ steps.meta.outputs.issue }}
+        run: python -m scripts.sdlc.requirements_convert --issue "$ISSUE_NUMBER"
+
       - name: Fetch requirement context
         id: ctx
         env:
