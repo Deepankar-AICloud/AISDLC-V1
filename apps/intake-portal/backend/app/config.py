@@ -112,7 +112,7 @@ class Settings(BaseSettings):
     intake_autofill_enabled: bool = True
     copilot_github_token: SecretStr = SecretStr("")
     intake_ai_model: str = "fusion-standard"
-    intake_ai_timeout_seconds: int = 150
+    intake_ai_timeout_seconds: int = 200  # App Service ends requests at 230 s
     issue_body_budget: int = 60_000
     issue_comment_budget: int = 60_000
     max_issue_visible_chars: int = 900_000
