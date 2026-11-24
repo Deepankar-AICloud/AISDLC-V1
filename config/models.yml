@@ -84,6 +84,14 @@ fusion:
     fusion-high: "Fusion High - more reasoning for complex work"
     fusion-max: "Fusion Max - best quality, highest cost"
 
+# Before the BRD stage, an issue that is not in the Requirement details format (for example an
+# uploaded document in any layout) is converted into the Business problem / Objective / Stakeholders /
+# Scope / Constraints / Success criteria sections, using only what the text states.
+# See scripts/sdlc/requirements_convert.py.
+requirements_conversion:
+  enabled: true
+  model: fusion-standard
+
 # Capability tiers (see prompt sections 24-25).
 tiers:
   tier1_low:
