@@ -195,7 +195,9 @@ export function NewRequestPage() {
           )}
           <div role="status" aria-live="polite">
             {reading === "busy" && (
-              <Alert kind="info">Reading your documents and filling in the Requirement details… (up to a minute)</Alert>
+              <Alert kind="info">
+                Reading your documents and filling in the Requirement details… This can take a minute or two.
+              </Alert>
             )}
             {reading === "none" && (
               <Alert kind="info">
