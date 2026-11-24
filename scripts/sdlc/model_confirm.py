@@ -9,17 +9,45 @@ is optional) `/model select <model>` pins a model for every remaining stage, and
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import re
 import sys
-from typing import Optional
 
+from .common.config import models_config
 from .model_router import confirmation_required  # noqa: F401 (kept for parity)
 from .orchestrator.state_store import load_state, save_state
 
 # Key in selected_models/model_overrides for a model pinned for every remaining stage.
 ALL_STAGES = "*"
 MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+def selectable_models() -> list[str]:
+    """Models a human may pick: Copilot Fusion levels, the tier models and `auto`."""
+    cfg = models_config()
+    names: list[str] = []
+    fusion = cfg.get("fusion") or {}
+    if fusion.get("enabled"):
+        names += [str(m) for m in (fusion.get("options") or {})]
+    for tier in (cfg.get("tiers") or {}).values():
+        for role in ("preferred", "fallback"):
+            model = (tier.get(role) or {}).get("model")
+            if model:
+                names.append(str(model))
+    names.append(str(cfg.get("unavailable_model_fallback") or "auto"))
+    names.append("auto")
+    return list(dict.fromkeys(names))
+
+
+def check_model(name: str) -> str | None:
+    """Error message for a model that is not configured, with the closest match."""
+    allowed = selectable_models()
+    if name in allowed:
+        return None
+    close = difflib.get_close_matches(name, allowed, n=1, cutoff=0.6)
+    hint = f" Did you mean `{close[0]}`?" if close else ""
+    return f"`{name}` is not a configured model.{hint} Choose one of: {', '.join(allowed)}."
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -63,6 +91,9 @@ def main(argv: list[str] | None = None) -> int:
     if chosen_arg and not MODEL_NAME.fullmatch(chosen_arg):
         print(json.dumps({"ok": False, "error": "invalid model name"}))
         return 1
+    if chosen_arg and chosen_arg.lower() != "auto" and (problem := check_model(chosen_arg)):
+        print(json.dumps({"ok": False, "error": problem}))
+        return 1
 
     if not st.pending_model_confirmation:
         # Model choice is optional: without a paused stage, `/model select <model>` pins a model
@@ -77,6 +108,11 @@ def main(argv: list[str] | None = None) -> int:
             st.selected_models[ALL_STAGES] = chosen_arg
             if args.reason:
                 st.model_overrides[ALL_STAGES] = args.reason
+        # The new choice also replaces earlier per-stage choices for stages that have not produced
+        # an artifact yet (for example one that failed with an unusable model).
+        for agent in [a for a in st.selected_models if a != ALL_STAGES and a not in st.artifacts]:
+            st.selected_models.pop(agent, None)
+            st.model_overrides.pop(agent, None)
         save_state(st)
         print(json.dumps({
             "ok": True, "scope": "remaining stages",
