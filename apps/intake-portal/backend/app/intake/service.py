@@ -28,11 +28,21 @@ from ..db import Draft, IntakeRequest, User, utcnow
 from ..errors import ApiError
 from ..extract import ExtractionError, Limits, run_extraction, scan_file
 from ..github.http import GitHubError
+from .autofill import ai_fields, suggest
 from .issue_builder import ContentTooLargeError, DocumentText, IntakeContent, build_issue
 from .readiness import completeness
 
 log = logging.getLogger(__name__)
-FIELDS = ["title", "business_problem", "objective", "stakeholders", "scope", "constraints", "target_repository"]
+FIELDS = [
+    "title",
+    "business_problem",
+    "objective",
+    "stakeholders",
+    "scope",
+    "constraints",
+    "success_criteria",
+    "target_repository",
+]
 
 
 def new_id(prefix: str) -> str:
@@ -130,6 +140,8 @@ class IntakeService:
                     }
                 )
             files.append(entry)
+        autofill = self._autofill(fields, files)
+        fields = {**fields, **autofill["fields"]}
         payload = {"fields": fields, "pasted": pasted, "files": files}
         db.add(
             Draft(
@@ -141,7 +153,17 @@ class IntakeService:
         )
         db.commit()
         result = self._preview_response(user, draft_id, fields, pasted, files, None)
+        result["autofill"] = autofill
         return result
+
+    def _autofill(self, fields: dict[str, str], files: list[dict[str, Any]]) -> dict[str, Any]:
+        docs = [(f["filename"], f.get("text") or "") for f in files if not f.get("error")]
+        if not self.s.intake_autofill_enabled or not docs:
+            return {"fields": {}, "source": None, "labels": {}}
+        return suggest(fields, docs, ai=self._ai_fields if self.s.github_mode == "app" else None)
+
+    def _ai_fields(self, text: str) -> dict[str, str]:
+        return ai_fields(text, token=self.c.service.token(), model=self.s.intake_ai_model, url=self.s.github_models_url)
 
     def _content(
         self, user: User, ref: str, fields: dict[str, str], pasted: str, files: list[dict[str, Any]]
@@ -168,6 +190,7 @@ class IntakeService:
             stakeholders=fields.get("stakeholders", ""),
             scope=fields.get("scope", ""),
             constraints=fields.get("constraints", ""),
+            success_criteria=fields.get("success_criteria", ""),
             target_repository=fields.get("target_repository", ""),
             pasted_text=pasted,
             documents=docs,

@@ -28,6 +28,7 @@ FIELD_ORDER: list[tuple[str, str]] = [
     ("stakeholders", "Stakeholders"),
     ("scope", "Scope"),
     ("constraints", "Constraints"),
+    ("success_criteria", "Success criteria"),
 ]
 PART_HEADER_RE = re.compile(r"^\[Part (\d+)/(\d+) of [^\]\n]{1,220}\]")
 FIELD_MAX_CHARS = 4000
@@ -56,6 +57,7 @@ class IntakeContent:
     stakeholders: str = ""
     scope: str = ""
     constraints: str = ""
+    success_criteria: str = ""
     target_repository: str = ""
     pasted_text: str = ""
     documents: list[DocumentText] = field(default_factory=list)

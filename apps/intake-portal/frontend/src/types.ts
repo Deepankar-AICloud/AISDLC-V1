@@ -62,6 +62,7 @@ export type Preview = {
     uses_branch?: boolean;
   };
   plan_error: string | null;
+  autofill?: { fields: Record<string, string>; source: "ai" | "headings" | null; labels: Record<string, string> };
   completeness: Completeness;
   repository: { full_name: string; private: boolean | null };
 };

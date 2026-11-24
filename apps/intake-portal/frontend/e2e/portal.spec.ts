@@ -104,7 +104,8 @@ test("requirement boxes and uploads create the issue, then label it", async ({ b
     "Employees and managers.",
     "Include status tracking.",
     "Follow company policy.",
-    "Success criteria: Requests are tracked within one day.",
+    "## Success criteria",
+    "Requests are tracked within one day.",
   ]) {
     await expect(page.locator("pre.body-preview")).toContainText(text);
   }
@@ -121,8 +122,8 @@ test("requirement boxes and uploads create the issue, then label it", async ({ b
     stakeholders: "Employees and managers.",
     scope: "Include status tracking.",
     constraints: "Follow company policy.",
+    success_criteria: "Requests are tracked within one day.",
   });
-  expect(payload.pasted_text).toContain("Success criteria: Requests are tracked within one day.");
   await expect(page).toHaveURL(/\/my-requests\/req_/);
   await expect(page.getByRole("heading", { name: "Your request has been submitted" })).toBeVisible();
   await expect(page.getByText(/Under review/).first()).toBeVisible();

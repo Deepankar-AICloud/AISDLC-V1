@@ -33,6 +33,11 @@ const REQUIREMENT_FIELDS = [
     label: "Constraints / Compliance",
     example: "Must use company sign-in and follow data-retention and access-control policies.",
   },
+  {
+    key: "success_criteria",
+    label: "Success criteria",
+    example: "90% of requests receive an initial review within one business day.",
+  },
 ];
 
 type Edit = { include: boolean; text: string };
@@ -42,7 +47,10 @@ export function NewRequestPage() {
   const navigate = useNavigate();
   const [fields, setFields] = useState<Record<string, string>>({});
   const [additionalText, setAdditionalText] = useState("");
-  const [successCriteria, setSuccessCriteria] = useState("");
+  const [autofilled, setAutofilled] = useState<{ keys: string[]; source: string | null }>({
+    keys: [],
+    source: null,
+  });
   const [files, setFiles] = useState<LocalFile[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [edits, setEdits] = useState<Record<string, Edit>>({});
@@ -53,9 +61,7 @@ export function NewRequestPage() {
 
   const cfg = me.config;
   const blocked = files.some((f) => f.problem);
-  const pasted = [successCriteria.trim() && `Success criteria: ${successCriteria.trim()}`, additionalText.trim()]
-    .filter(Boolean)
-    .join("\n\n");
+  const pasted = additionalText.trim();
   const pastedTooLong = pasted.length > cfg.max_pasted_chars;
   const hasContent = pasted || files.length || REQUIREMENT_FIELDS.some((f) => (fields[f.key] ?? "").trim());
 
@@ -73,6 +79,9 @@ export function NewRequestPage() {
       form.set("pasted_text", pasted);
       files.forEach((f) => form.append("files", f.file, f.file.name));
       const p = await api<Preview>("/api/intake/preview", { form });
+      const filled = p.autofill?.fields ?? {};
+      if (Object.keys(filled).length) setFields((current) => ({ ...current, ...filled }));
+      setAutofilled({ keys: Object.keys(filled), source: p.autofill?.source ?? null });
       setPreview(p);
       setEdits(Object.fromEntries(p.files.map((f) => [f.id, { include: !f.error, text: f.text }])));
       idemKey.current = crypto.randomUUID();
@@ -133,9 +142,24 @@ export function NewRequestPage() {
       >
         <div className="card">
           <h2>Requirement details</h2>
+          <p className="hint">
+            Fill these in, or just upload your supporting documents in any format: when you press Preview, empty fields
+            are filled from the documents for you to check.
+          </p>
+          {autofilled.keys.length > 0 && (
+            <Alert kind="info" title="Filled from your documents">
+              {autofilled.source === "ai"
+                ? "AI read your documents and filled the fields marked below, using only what the documents say."
+                : "The fields marked below were taken from matching headings in your documents."}{" "}
+              Check them and correct anything before you submit. Fields the documents do not cover stay empty.
+            </Alert>
+          )}
           {REQUIREMENT_FIELDS.map((f) => (
             <div className="field" key={f.key}>
-              <label htmlFor={`f-${f.key}`}>{f.label}</label>
+              <label htmlFor={`f-${f.key}`}>
+                {f.label}
+                {autofilled.keys.includes(f.key) && <span className="badge">Filled from document</span>}
+              </label>
               <textarea
                 id={`f-${f.key}`}
                 rows={3}
@@ -149,20 +173,6 @@ export function NewRequestPage() {
               />
             </div>
           ))}
-          <div className="field">
-            <label htmlFor="success-criteria">Success criteria</label>
-            <textarea
-              id="success-criteria"
-              rows={3}
-              maxLength={4000}
-              placeholder="90% of requests receive an initial review within one business day."
-              value={successCriteria}
-              onChange={(e) => {
-                setSuccessCriteria(e.target.value);
-                setPreview(null);
-              }}
-            />
-          </div>
           <h2>Supporting documents</h2>
           <Dropzone
             files={files}
@@ -228,9 +238,7 @@ export function NewRequestPage() {
           </button>
           {blocked && <span className="muted">Remove the files marked with a problem first.</span>}
           {pastedTooLong && (
-            <span role="alert">
-              Success criteria and additional text together exceed {cfg.max_pasted_chars.toLocaleString()} characters.
-            </span>
+            <span role="alert">Additional text exceeds {cfg.max_pasted_chars.toLocaleString()} characters.</span>
           )}
         </div>
       </form>
