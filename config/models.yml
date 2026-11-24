@@ -12,9 +12,16 @@ version: 1
 #                 requires it (default for this project)
 #   AUTO        - router selects automatically, no confirmation
 # Overridable at runtime via the MODEL_SELECTION_MODE env var.
-# Model choice is optional: stages run automatically, and anyone can still pin a model for the
-# remaining stages with `/model select <model> [reason]` (clear it with `/model auto`).
-model_selection_mode: AUTO
+# Every generation stage pauses with a recommendation (Copilot Fusion level by stage complexity,
+# plus the other Fusion levels and tier models as alternatives). Reply `/model approve` or
+# `/model select <model> [reason]`; with no reply the recommendation is approved automatically
+# after `model_confirmation_timeout_minutes`. `/model select <model>` with no stage waiting pins
+# a model for the remaining stages (they then skip the pause); `/model select auto` clears it.
+model_selection_mode: RECOMMENDED
+
+# Minutes a paused stage waits for a human model choice before the recommended model is
+# approved automatically. null = wait for a human indefinitely.
+model_confirmation_timeout_minutes: 10
 
 # Model retried once when Copilot reports the selected model is not available
 # to the token's account (plan/org policy). 'auto' lets Copilot pick an allowed
@@ -25,13 +32,13 @@ unavailable_model_fallback: auto
 # model_selection_mode when an agent is absent. The MODEL_SELECTION_MODE env
 # var (used for testing) still overrides everything.
 selection_modes:
-  brd: AUTO
-  prd: AUTO
-  epic: AUTO
-  architecture: AUTO
-  nfr: AUTO
-  task: AUTO
-  code: AUTO
+  brd: RECOMMENDED
+  prd: RECOMMENDED
+  epic: RECOMMENDED
+  architecture: RECOMMENDED
+  nfr: RECOMMENDED
+  task: RECOMMENDED
+  code: RECOMMENDED
   code_review: AUTO
   functional_test: AUTO
   sast: AUTO
@@ -42,13 +49,13 @@ selection_modes:
 # hardcoded in agents). true = pause for human model confirmation before
 # generation when mode is RECOMMENDED/MANUAL.
 confirmation_gates:
-  brd: false
-  prd: false
-  epic: false
-  architecture: false
-  nfr: false
-  task: false
-  code: false
+  brd: true
+  prd: true
+  epic: true
+  architecture: true
+  nfr: true
+  task: true
+  code: true
   code_review: false
   functional_test: false
   sast: false
@@ -62,12 +69,20 @@ providers:
     enabled: true
 
 # GitHub Copilot Fusion: Copilot routes and orchestrates models per task (single, cascade or
-# critique). When enabled, every stage uses this model id with the Copilot CLI instead of a
-# tier model; the tiers below remain the fallback and the history/alternatives shown to users.
-# If Fusion is not available to the token's plan, `unavailable_model_fallback` applies.
+# critique) at a chosen effort level, run as `copilot --model fusion --fusion-tier <level>`.
+# The recommended level follows the capability tier; every level is offered as an alternative.
+# QC always uses the tier model so the reviewer stays independent of the generator. If Fusion is
+# not available to the token's plan, `unavailable_model_fallback` applies.
 fusion:
   enabled: true
-  model: fusion
+  tiers:
+    tier1_low: fusion-standard      # balances cost, quality and latency
+    tier2_medium: fusion-high       # BRD, PRD, Epic, NFR, Task
+    tier3_high: fusion-max          # Architecture, Code
+  options:
+    fusion-standard: "Fusion Standard - balanced cost, quality and latency"
+    fusion-high: "Fusion High - more reasoning for complex work"
+    fusion-max: "Fusion Max - best quality, highest cost"
 
 # Capability tiers (see prompt sections 24-25).
 tiers:
