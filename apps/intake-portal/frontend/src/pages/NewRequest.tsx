@@ -143,15 +143,14 @@ export function NewRequestPage() {
         <div className="card">
           <h2>Requirement details</h2>
           <p className="hint">
-            Fill these in, or just upload your supporting documents in any format: when you press Preview, empty fields
-            are filled from the documents for you to check.
+            Fill these in, or just upload your supporting documents in any format. When you press Preview, empty fields
+            are filled from matching headings in the documents; anything else is converted into these details by AISDLC
+            after you submit, using only what your documents say.
           </p>
           {autofilled.keys.length > 0 && (
             <Alert kind="info" title="Filled from your documents">
-              {autofilled.source === "ai"
-                ? "AI read your documents and filled the fields marked below, using only what the documents say."
-                : "The fields marked below were taken from matching headings in your documents."}{" "}
-              Check them and correct anything before you submit. Fields the documents do not cover stay empty.
+              The fields marked below were taken from matching headings in your documents. Check them and correct
+              anything before you submit.
             </Alert>
           )}
           {REQUIREMENT_FIELDS.map((f) => (

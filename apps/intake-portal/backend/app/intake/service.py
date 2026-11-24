@@ -28,7 +28,7 @@ from ..db import Draft, IntakeRequest, User, utcnow
 from ..errors import ApiError
 from ..extract import ExtractionError, Limits, run_extraction, scan_file
 from ..github.http import GitHubError
-from .autofill import ai_fields, suggest
+from .autofill import suggest
 from .issue_builder import ContentTooLargeError, DocumentText, IntakeContent, build_issue
 from .readiness import completeness
 
@@ -160,10 +160,7 @@ class IntakeService:
         docs = [(f["filename"], f.get("text") or "") for f in files if not f.get("error")]
         if not self.s.intake_autofill_enabled or not docs:
             return {"fields": {}, "source": None, "labels": {}}
-        return suggest(fields, docs, ai=self._ai_fields if self.s.github_mode == "app" else None)
-
-    def _ai_fields(self, text: str) -> dict[str, str]:
-        return ai_fields(text, token=self.c.service.token(), model=self.s.intake_ai_model, url=self.s.github_models_url)
+        return suggest(fields, docs)
 
     def _content(
         self, user: User, ref: str, fields: dict[str, str], pasted: str, files: list[dict[str, Any]]

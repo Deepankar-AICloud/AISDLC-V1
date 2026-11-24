@@ -107,11 +107,8 @@ class Settings(BaseSettings):
     feature_ocr: bool = False
     malware_scan_hook: str = ""  # "module:function"; empty = no-op
     draft_ttl_minutes: int = 120
-    # Fill empty Requirement details from uploaded documents at preview. With GitHub in "app" mode
-    # this uses GitHub Models with the portal's App token; otherwise document headings only.
+    # Fill empty Requirement details at preview from matching headings in uploaded documents.
     intake_autofill_enabled: bool = True
-    intake_ai_model: str = "openai/gpt-4.1"
-    github_models_url: str = "https://models.github.ai/inference/chat/completions"
     issue_body_budget: int = 60_000
     issue_comment_budget: int = 60_000
     max_issue_visible_chars: int = 900_000
