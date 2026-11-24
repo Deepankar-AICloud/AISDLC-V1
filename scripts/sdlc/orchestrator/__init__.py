@@ -28,7 +28,7 @@ from ..apps import discover as discover_apps
 from ..common.config import REPO_ROOT, agents_config, run_reports_dir
 from ..common.llm import LLMResult, LLMUsage, run_llm
 from ..common.logging_util import StructuredLogger, new_run_id
-from ..model_router import ModelChoice, recommend, select_model, selection_mode
+from ..model_router import ModelChoice, prefer_model, recommend, select_model, selection_mode
 from ..model_router import history as model_history
 from ..model_router.decision import resolve as resolve_model
 from .. import readiness as readiness_gate
@@ -172,8 +172,16 @@ class Orchestrator:
             qc_fail_count=st.retries.get(agent_key, 0),
             context_len=len(gen_context),
         )
-        human_selected = st.selected_models.get(agent_key) or st.selected_models.get("*")
+        stage_selected = st.selected_models.get(agent_key)
+        pinned = st.selected_models.get("*")
         override_reason = st.model_overrides.get(agent_key) or st.model_overrides.get("*")
+        if pinned and not stage_selected and rec.confirmation_required and mode != "AUTO":
+            # A model pinned with `/model select` is pre-selected, but a gated stage still shows
+            # its recommendation (and auto-approves it after the timeout).
+            rec = prefer_model(rec, pinned)
+            human_selected = None
+        else:
+            human_selected = stage_selected or pinned
         decision, proceed = resolve_model(
             rec, agent=agent_key, mode=mode,
             human_selected=human_selected, override_reason=override_reason,

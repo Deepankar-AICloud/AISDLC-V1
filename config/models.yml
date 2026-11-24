@@ -16,7 +16,8 @@ version: 1
 # plus the other Fusion levels and tier models as alternatives). Reply `/model approve` or
 # `/model select <model> [reason]`; with no reply the recommendation is approved automatically
 # after `model_confirmation_timeout_minutes`. `/model select <model>` with no stage waiting pins
-# a model for the remaining stages (they then skip the pause); `/model select auto` clears it.
+# a model for the remaining stages (each stage still shows its recommendation with that model pre-selected);
+# `/model select auto` clears it.
 model_selection_mode: RECOMMENDED
 
 # Minutes a paused stage waits for a human model choice before the recommended model is

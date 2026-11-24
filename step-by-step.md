@@ -138,8 +138,9 @@ recommendation stage (separate from artifact approval):
    stage. Artifact PR approvals by a human are unchanged.
 4. Replies: `/model approve`, `/model select <model> [reason]` (for example
    `/model select fusion-max`), `/model compare`, `/model status`. With no stage
-   waiting, `/model select <model>` pins a model for the remaining stages (they
-   then skip the pause) and `/model select auto` clears it. The choice
+   waiting, `/model select <model>` pins a model for the remaining stages (each
+   stage still posts its recommendation, with that model pre-selected ⭐) and
+   `/model select auto` clears it. The choice
    (recommended, override + reason, or timeout approval) is recorded for the
    Final Model Decision Report.
 
