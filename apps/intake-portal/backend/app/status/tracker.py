@@ -137,9 +137,7 @@ def _payload_path(deployment: dict[str, Any]) -> str:
     return str((payload or {}).get("path") or "") if isinstance(payload, dict) else ""
 
 
-def _app_deployments(
-    svc: ServiceGitHubClient, code_stage: dict[str, Any], since: str
-) -> list[dict[str, Any]] | None:
+def _app_deployments(svc: ServiceGitHubClient, code_stage: dict[str, Any], since: str) -> list[dict[str, Any]] | None:
     """Deployments of the standalone app(s) a request built, or None when it changed SmartServe.
 
     Deploy — DEV publishes each app (a folder with an aisdlc-app.yml manifest) to its own site and
@@ -151,8 +149,7 @@ def _app_deployments(
         return None
     try:
         files = [str(f.get("filename") or "") for f in svc.list_pull_files(int(pr))]
-        recent = [d for d in svc.recent_deployments()
-                  if str(d.get("environment") or "").startswith(APP_ENV_PREFIX)]
+        recent = [d for d in svc.recent_deployments() if str(d.get("environment") or "").startswith(APP_ENV_PREFIX)]
     except GitHubError as exc:
         log.info("app deployment lookup skipped: %s", exc)
         return None

@@ -284,7 +284,11 @@ tiers:
 """
     portal.connect("bob", "bob-gh")
     assert portal.client("bob").get("/api/commands").json()["models"] == [
-        "fusion-standard", "fusion-high", "fusion-max", "claude-sonnet-4.6", "gpt-5.5"
+        "fusion-standard",
+        "fusion-high",
+        "fusion-max",
+        "claude-sonnet-4.6",
+        "gpt-5.5",
     ]
 
 
