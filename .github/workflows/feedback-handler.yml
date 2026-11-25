@@ -86,10 +86,13 @@ jobs:
 
   # ── Model confirmation / override (separate from artifact approval) ──────
   model:
-    # Handles /model approve | /model select <model> [reason] | /model compare | /model status
+    # Handles /model approve | /model select <model> [reason] | /model compare | /model status.
+    # While a stage waits for a model choice, a plain reply that is only a model name
+    # (e.g. "fusion-standard") or "approve" also counts.
     if: >-
       github.actor != 'github-actions[bot]' &&
-      startsWith(github.event.comment.body, '/model ')
+      (startsWith(github.event.comment.body, '/model ') ||
+       (github.event.issue.pull_request == null && !startsWith(github.event.comment.body, '/')))
     runs-on: ubuntu-latest
     steps:
       - name: Parse & validate model command (allowlist)
@@ -98,6 +101,21 @@ jobs:
           # The comment is untrusted data: read it from the environment, never interpolate it.
           BODY: ${{ github.event.comment.body }}
         run: |
+          if [[ "$BODY" != /model* ]]; then
+            # Plain reply: one short line that is "approve(d)", "auto" or looks like a model id.
+            BARE="$(printf '%s' "$BODY" | tr -d '\r' | sed -E 's/^[[:space:]`]+|[[:space:]`.!]+$//g' | tr 'A-Z' 'a-z')"
+            if [[ "$BODY" == *$'\n'* && "$(printf '%s' "$BODY" | sed '/^[[:space:]]*$/d' | wc -l)" -gt 1 ]]; then
+              echo "valid=quiet" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            echo "bare=true" >> "$GITHUB_OUTPUT"
+            if [[ "$BARE" == "approve" || "$BARE" == "approved" ]]; then
+              BODY="/model approve"
+            elif [[ "$BARE" == "auto" || "$BARE" =~ ^[a-z0-9]+([.-][a-z0-9]+)+$ ]]; then
+              BODY="/model select $BARE"
+            else
+              echo "valid=quiet" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
           SUB="$(printf '%s' "$BODY" | head -n1 | sed -E 's#^/model[[:space:]]+([a-zA-Z-]+).*#\1#')"
           case "$SUB" in
             approve|select|compare|status) echo "valid=true"  >> "$GITHUB_OUTPUT"
@@ -140,15 +158,19 @@ jobs:
         run: pip install -r scripts/requirements.txt
 
       - name: Restore pending model state
+        id: restore
         if: steps.cmd.outputs.valid == 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          BARE: ${{ steps.cmd.outputs.bare }}
         run: |
           RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=sdlc-state-issue-$ISSUE_NUMBER&per_page=100" \
             --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // empty')"
           if [[ -z "$RUN_ID" ]]; then
             echo "No completed orchestrator run found for issue #$ISSUE_NUMBER."
+            # A plain comment on an issue without SDLC state is not a model choice.
+            [[ "$BARE" == "true" ]] && { echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; }
             exit 1
           fi
           mkdir -p .sdlc
@@ -158,8 +180,9 @@ jobs:
 
       - name: Apply model decision
         id: decision
-        if: steps.cmd.outputs.valid == 'true'
+        if: steps.cmd.outputs.valid == 'true' && steps.restore.outputs.skip != 'true'
         env:
+          BARE: ${{ steps.cmd.outputs.bare }}
           CMD_NAME: ${{ steps.cmd.outputs.name }}
           CMD_MODEL: ${{ steps.cmd.outputs.model }}
           CMD_REASON: ${{ steps.cmd.outputs.reason }}
@@ -180,15 +203,21 @@ jobs:
             exit 0
           fi
 
+          # A plain reply (no /model) only counts while a stage is waiting for a model choice.
+          ONLY_PENDING=(); [ "$BARE" = "true" ] && ONLY_PENDING=(--only-if-pending)
           if [ "$SUB" = "approve" ]; then
-            OUT=$(python -m scripts.sdlc.model_confirm --issue "$NUM") || true
+            OUT=$(python -m scripts.sdlc.model_confirm --issue "$NUM" "${ONLY_PENDING[@]}") || true
           else
-            OUT=$(python -m scripts.sdlc.model_confirm --issue "$NUM" \
+            OUT=$(python -m scripts.sdlc.model_confirm --issue "$NUM" "${ONLY_PENDING[@]}" \
               --model "$CMD_MODEL" --reason "$CMD_REASON") || true
           fi
           CONFIRMED=$(printf '%s' "$OUT" | python -c 'import json,sys; print(str(bool(json.load(sys.stdin).get("ok"))).lower())' 2>/dev/null || echo false)
           if [ "$CONFIRMED" != "true" ]; then
             echo "$OUT"
+            # Stay quiet for ordinary comments; only report a mistyped model while a stage waits.
+            if [ "$BARE" = "true" ] && [[ "$OUT" != *"not a configured model"* ]]; then
+              exit 0
+            fi
             gh issue comment "$NUM" --body $'❌ Model decision not applied:\n```json\n'"$OUT"$'\n```\nModel choice is optional. Use `/model select <model> [reason]` to pin a model for the remaining stages, or `/model select auto` to go back to Copilot Fusion.'
             exit 1
           fi

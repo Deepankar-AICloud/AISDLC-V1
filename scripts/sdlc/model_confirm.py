@@ -63,11 +63,16 @@ def main(argv: list[str] | None = None) -> int:
                              "waiting and no human has chosen a model")
     parser.add_argument("--agent", type=str, default=None,
                         help="With --auto: the stage the timer was started for")
+    parser.add_argument("--only-if-pending", action="store_true",
+                        help="Do nothing unless a stage is waiting for a model choice (plain replies)")
     args = parser.parse_args(argv)
 
     st = load_state(args.issue, args.run_id)
     if st is None:
         print(json.dumps({"ok": False, "error": "no SDLC state for this issue"}))
+        return 1
+    if args.only_if_pending and not st.pending_model_confirmation:
+        print(json.dumps({"ok": False, "error": "no stage is waiting for a model choice"}))
         return 1
 
     if args.auto:
