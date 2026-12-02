@@ -218,6 +218,11 @@ jobs:
             if [ "$BARE" = "true" ] && [[ "$OUT" != *"not a configured model"* ]]; then
               exit 0
             fi
+            # Nothing is waiting (e.g. the 10-minute auto-approval already ran): not an error.
+            if [[ "$OUT" == *"no stage is waiting"* ]]; then
+              gh issue comment "$NUM" --body $'ℹ️ No model choice is pending — the recommended model was already applied automatically. Nothing to do. To pin a model for the remaining stages use `/model select <model>`; `/model select auto` returns to Copilot Fusion.'
+              exit 0
+            fi
             gh issue comment "$NUM" --body $'❌ Model decision not applied:\n```json\n'"$OUT"$'\n```\nModel choice is optional. Use `/model select <model> [reason]` to pin a model for the remaining stages, or `/model select auto` to go back to Copilot Fusion.'
             exit 1
           fi
