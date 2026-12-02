@@ -4,6 +4,8 @@ name: Agentic SDLC — Model auto-approval
 # when the timer ends, the recommended model is approved and the stage resumes. A human
 # `/model approve` or `/model select` before then wins; this run then does nothing.
 
+run-name: Model auto-approval — issue #${{ inputs.issue_number }}
+
 on:
   workflow_dispatch:
     inputs:
