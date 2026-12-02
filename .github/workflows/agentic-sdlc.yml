@@ -309,9 +309,8 @@ jobs:
           # Reuse the SAME branch/PR per stage (iterate in place).
           git checkout -B "$BRANCH"
           git add docs reports .sdlc src infra "$ARTIFACT" 2>/dev/null || true
-          # Code must run CI on the PR and CI/deploy-dev after the squash merge.
-          SKIP_CI=" [skip ci]"; [[ "$AGENT" == "code" ]] && SKIP_CI=""
-          git commit -m "chore(sdlc): ${AGENT} artifact for issue #${ISSUE}${SKIP_CI}" || echo "nothing to commit"
+          # Artifact merges must allow CodeQL to scan the current main commit.
+          git commit -m "chore(sdlc): ${AGENT} artifact for issue #${ISSUE}" || echo "nothing to commit"
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git push -u origin "$BRANCH" --force-with-lease
 

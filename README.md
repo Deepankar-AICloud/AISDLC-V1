@@ -1,4 +1,9 @@
-# AISDLC-V1 — SmartServe + Agentic SDLC Platform
+---
+title: AISDLC-V1 - SmartServe and Agentic SDLC Platform
+description: SmartServe and the Agentic SDLC automation platform.
+---
+
+## AISDLC-V1 — SmartServe + Agentic SDLC Platform
 
 This repository contains two integrated systems:
 
@@ -83,6 +88,13 @@ requirements. Edit the issue description with the real problem, objective, and
 stakeholders, then add `sdlc:start` again to resume. You can also create a
 requirement issue yourself and label it `sdlc:start`; it will wait until CodeQL
 passes for the current `main` commit. Manual dispatch is gated the same way.
+SDLC artifact commits must not contain `[skip ci]`: a skipped scan leaves the
+next issue queued until CodeQL succeeds on the current `main` commit.
+The [CodeQL workflow](.github/workflows/codeql.yml) builds the .NET solution
+during C# analysis. After this workflow is merged, switch CodeQL from default
+to advanced setup in repository settings, then run the CodeQL workflow on
+`main` to scan its current commit. Do not disable default setup before the
+workflow is merged.
 
 When the orchestrator adds `sdlc:awaiting-info`, add the missing requirement
 details as a human issue comment. The CodeQL gate automatically resumes that
