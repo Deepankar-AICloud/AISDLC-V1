@@ -49,7 +49,7 @@ jobs:
           for attempt in $(seq 1 40); do
             RUN="$(gh run list \
               --repo "$GITHUB_REPOSITORY" \
-              --workflow CodeQL \
+              --workflow codeql.yml \
               --commit "$MAIN_SHA" \
               --limit 1 \
               --json status,conclusion \

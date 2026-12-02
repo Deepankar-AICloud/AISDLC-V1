@@ -43,7 +43,7 @@ jobs:
           wait_for_codeql() {
             local run status conclusion
             for attempt in $(seq 1 50); do
-              run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow CodeQL \
+              run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow codeql.yml \
                 --commit "$MAIN_SHA" --limit 1 --json status,conclusion \
                 --jq '.[0] // empty | "\(.status) \(.conclusion)"')"
               status="${run%% *}"; conclusion="${run#* }"
