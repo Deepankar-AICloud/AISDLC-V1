@@ -103,12 +103,15 @@ jobs:
           gh pr merge "${{ github.event.pull_request.number }}" --squash --delete-branch || \
             echo "Merge deferred (branch protection may require additional checks)."
 
-      # Pushes made with GITHUB_TOKEN do not trigger workflows, so start CodeQL on the
-      # merged main commit explicitly; the next stage waits for it to succeed.
+      # Pushes made with GITHUB_TOKEN do not trigger codeql.yml (advanced setup), so start it
+      # explicitly. When default setup is active, codeql.yml is disabled and default setup
+      # scans the merge itself.
       - name: Scan merged main with CodeQL
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
-        run: gh workflow run codeql.yml --repo "$GITHUB_REPOSITORY" --ref main
+        run: |
+          gh workflow run codeql.yml --repo "$GITHUB_REPOSITORY" --ref main || \
+            echo "codeql.yml is not active; relying on CodeQL default setup for main."
 
       - name: Trigger next stage
         env:

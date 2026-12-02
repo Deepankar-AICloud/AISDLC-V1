@@ -47,13 +47,9 @@ jobs:
           MAIN_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
           # A push can dispatch this before CodeQL for the new commit finishes.
           for attempt in $(seq 1 40); do
-            RUN="$(gh run list \
-              --repo "$GITHUB_REPOSITORY" \
-              --workflow codeql.yml \
-              --commit "$MAIN_SHA" \
-              --limit 1 \
-              --json status,conclusion \
-              --jq '.[0] | "\(.status) \(.conclusion)"')"
+            # Match by path so both default setup and codeql.yml (advanced) runs count.
+            RUN="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${MAIN_SHA}&per_page=100" \
+              --jq '[.workflow_runs[] | select(.path == ".github/workflows/codeql.yml" or (.path | startswith("dynamic/github-code-scanning/codeql")))] | sort_by(.created_at) | last // empty | "\(.status) \(.conclusion)"')"
             STATUS="${RUN%% *}"
             CONCLUSION="${RUN#* }"
             if [[ "$STATUS" == "completed" ]]; then
